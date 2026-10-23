@@ -67,6 +67,10 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["Permissions-Policy"] = "microphone=(self), geolocation=(self)"
+    # Always revalidate the HUD's own files so an update takes effect on the next reload (no stale JS).
+    p = request.url.path
+    if p == "/" or p.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 

@@ -35,7 +35,7 @@ const player = new Player({
 });
 const mic = new Mic({
   onUtterance: (pcm16, secs) => onUtterance(pcm16, secs),
-  onLevel: (v) => { $("#mic-level").style.height = `${Math.round(v * 100)}%`; if (S.listening && !S.speaking) reactor.setLevel(v); },
+  onLevel: (v) => { if (!Number.isFinite(v)) return; $("#mic-level").style.height = `${Math.round(v * 100)}%`; if (S.listening && !S.speaking) reactor.setLevel(v); },
   onSpeechStart: () => { if (S.speaking && player.gain) player.gain.gain.value = 0.25; },
 });
 mic.playbackLevel = () => player.level();
@@ -365,7 +365,7 @@ function setVisual() {
 }
 (function speakLoop() {
   requestAnimationFrame(speakLoop);
-  if (S.speaking) { reactor.spectrum = player.spectrum(); const lv = player.level(); reactor.setLevel(Math.max(0, Math.min(1, (lv + 55) / 40))); }
+  if (S.speaking) { reactor.spectrum = player.spectrum(); const lv = player.level(); if (Number.isFinite(lv)) reactor.setLevel(Math.max(0, Math.min(1, (lv + 55) / 40))); }
   else reactor.spectrum = null;
 })();
 let capTimer;

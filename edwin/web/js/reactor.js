@@ -23,7 +23,7 @@ export class Reactor {
     this.d = d;
   }
   setState(s) { this.state = s; }
-  setLevel(v) { this.target = v; }
+  setLevel(v) { this.target = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; }
 
   loop(ts) {
     requestAnimationFrame(this.loop);
@@ -31,7 +31,9 @@ export class Reactor {
     this.last = ts;
     if (!this.reduced) this.t += dt;
     this.level += (this.target - this.level) * (this.target > this.level ? 0.45 : 0.12);
-    this.draw();
+    if (!Number.isFinite(this.level)) this.level = 0;
+    if (!Number.isFinite(this.t)) this.t = 0;
+    try { this.draw(); } catch (e) { this.level = this.target = 0; }  // one bad frame must never freeze the reactor
   }
 
   draw() {
