@@ -42,6 +42,16 @@ mic.playbackLevel = () => player.level();
 mic.prefs = { ...mic.prefs, ...LS.get("micPrefs", {}) };
 mic.onFallback = () => toast("Microphone not found", "Your chosen microphone isn't connected, so the default one is being used. Change it in Settings → Voice.", "high", 9000);
 player.sinkId = LS.get("speakerId", "");
+mic.onState = (running) => {
+  if (S.micMode !== "off" && mic.ctx && !running) {
+    $("#caption").innerHTML = `<span class="heard">Click anywhere to start the microphone.</span>`;
+  } else if (running && /start the microphone/.test($("#caption").textContent)) $("#caption").textContent = "";
+};
+mic.onTrackProblem = (what) => toast("Microphone " + what,
+  what === "ended" ? "The microphone was disconnected. Pick it again in Settings → Voice." :
+  "Windows or another app muted the microphone (check its mute switch, or close apps using it exclusively).", "high", 10000);
+// Any click or key press un-pauses audio (browsers require a user gesture).
+["pointerdown", "keydown", "touchstart"].forEach((ev) => document.addEventListener(ev, () => { mic.resume(); player.unlock(); }, { capture: true, passive: true }));
 let browserSTT = null;
 
 // ── boot ─────────────────────────────────────────────────────────

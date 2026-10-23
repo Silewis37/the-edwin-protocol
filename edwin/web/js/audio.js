@@ -20,8 +20,17 @@ export class Mic {
     this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0 };
   }
 
+  get running() { return !!this.ctx && this.ctx.state === "running"; }
+
+  // Browsers start audio "suspended" until the page gets a click/keypress. Call on any user gesture.
+  async resume() {
+    if (this.ctx && this.ctx.state !== "running") { try { await this.ctx.resume(); } catch {} }
+    this.onState?.(this.running);
+    return this.running;
+  }
+
   async start() {
-    if (this.ctx) return;
+    if (this.ctx) { await this.resume(); return; }
     const p = this.prefs;
     const audio = { echoCancellation: p.echo, noiseSuppression: p.noise, autoGainControl: p.agc, channelCount: 1 };
     if (p.deviceId) audio.deviceId = { exact: p.deviceId };
@@ -44,6 +53,14 @@ export class Mic {
     // keep the graph pulling without audible output
     const sink = this.ctx.createGain(); sink.gain.value = 0;
     this.node.connect(sink).connect(this.ctx.destination);
+    this.ctx.onstatechange = () => this.onState?.(this.running);
+    // the track can be muted/ended by the OS (mic unplugged, another app took exclusive control)
+    const track = this.stream.getAudioTracks()[0];
+    if (track) {
+      track.onended = () => this.onTrackProblem?.("ended");
+      track.onmute = () => this.onTrackProblem?.("muted");
+    }
+    await this.resume();
   }
 
   async restart() {
