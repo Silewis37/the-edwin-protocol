@@ -1,0 +1,270 @@
+"""Gmail, Google Calendar and Google Sheets (OAuth; your data stays between Google and your Edwin)."""
+from __future__ import annotations
+
+import base64
+import re
+from datetime import datetime, timedelta
+from email.message import EmailMessage
+
+from .base import Tool, ToolContext, ToolResult, schema
+
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+CAL = "https://www.googleapis.com/calendar/v3"
+SHEETS = "https://sheets.googleapis.com/v4/spreadsheets"
+
+
+def _hdr(msg: dict, name: str) -> str:
+    for h in msg.get("payload", {}).get("headers", []):
+        if h["name"].lower() == name.lower():
+            return h["value"]
+    return ""
+
+
+def _body(payload: dict) -> str:
+    def walk(p):
+        mt = p.get("mimeType", "")
+        data = p.get("body", {}).get("data")
+        if mt == "text/plain" and data:
+            return base64.urlsafe_b64decode(data + "==").decode("utf-8", "replace")
+        for sp in p.get("parts", []) or []:
+            t = walk(sp)
+            if t:
+                return t
+        if mt == "text/html" and data:
+            html = base64.urlsafe_b64decode(data + "==").decode("utf-8", "replace")
+            return re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", "", html))
+        return ""
+    return re.sub(r"\n{3,}", "\n\n", walk(payload) or "").strip()
+
+
+def tools(edwin) -> list[Tool]:
+    async def api(method: str, url: str, **kw):
+        tok = await edwin.oauth.access_token("google")
+        r = await edwin.http.request(method, url, headers={"Authorization": f"Bearer {tok}"}, timeout=30, **kw)
+        if r.status_code >= 400:
+            raise RuntimeError(f"Google API {r.status_code}: {r.text[:400]}")
+        return r.json() if r.content else {}
+
+    tzname = lambda: edwin.settings.timezone or str(edwin.tz)  # noqa: E731
+
+    # ── Gmail ───────────────────────────────────────────────────────
+    async def gmail_search(a, ctx):
+        q = a.get("query") or "in:inbox is:unread"
+        d = await api("GET", f"{GMAIL}/messages", params={"q": q, "maxResults": min(int(a.get("max", 15)), 50)})
+        ids = [m["id"] for m in d.get("messages", [])]
+        if not ids:
+            return "No messages match."
+        out = []
+        for mid in ids:
+            m = await api("GET", f"{GMAIL}/messages/{mid}", params={"format": "metadata",
+                                                                    "metadataHeaders": ["From", "Subject", "Date"]})
+            unread = "UNREAD " if "UNREAD" in m.get("labelIds", []) else ""
+            out.append(f"[{mid}] {unread}{_hdr(m, 'Date')[:22]} | {_hdr(m, 'From')} | {_hdr(m, 'Subject')} — "
+                       f"{m.get('snippet', '')[:160]}")
+        return "\n".join(out)
+
+    async def gmail_read(a, ctx):
+        m = await api("GET", f"{GMAIL}/messages/{a['id']}", params={"format": "full"})
+        atts = []
+        def find_atts(p):
+            if p.get("filename"):
+                atts.append(p["filename"])
+            for sp in p.get("parts", []) or []:
+                find_atts(sp)
+        find_atts(m.get("payload", {}))
+        return (f"From: {_hdr(m, 'From')}\nTo: {_hdr(m, 'To')}\nCc: {_hdr(m, 'Cc')}\nDate: {_hdr(m, 'Date')}\n"
+                f"Subject: {_hdr(m, 'Subject')}\nThread: {m.get('threadId')}\n"
+                + (f"Attachments: {', '.join(atts)}\n" if atts else "") + "\n" + _body(m.get("payload", {}))[:20000])
+
+    async def _compose(a) -> dict:
+        msg = EmailMessage()
+        msg["To"] = a["to"]
+        if a.get("cc"):
+            msg["Cc"] = a["cc"]
+        msg["Subject"] = a.get("subject", "")
+        thread = None
+        if a.get("reply_to_id"):
+            orig = await api("GET", f"{GMAIL}/messages/{a['reply_to_id']}", params={"format": "metadata",
+                             "metadataHeaders": ["Message-ID", "Subject", "References"]})
+            mid = _hdr(orig, "Message-ID")
+            if mid:
+                msg["In-Reply-To"] = mid
+                msg["References"] = (_hdr(orig, "References") + " " + mid).strip()
+            if not a.get("subject"):
+                sub = _hdr(orig, "Subject")
+                msg.replace_header("Subject", sub if sub.lower().startswith("re:") else "Re: " + sub)
+            thread = orig.get("threadId")
+        msg.set_content(a["body"])
+        raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
+        return {"raw": raw, **({"threadId": thread} if thread else {})}
+
+    async def gmail_draft(a, ctx):
+        m = await _compose(a)
+        d = await api("POST", f"{GMAIL}/drafts", json={"message": m})
+        return f"Draft saved in Gmail (id {d.get('id')}). It's in your Drafts folder to review and send."
+
+    async def gmail_send(a, ctx):
+        m = await _compose(a)
+        d = await api("POST", f"{GMAIL}/messages/send", json=m)
+        return f"Sent (message id {d.get('id')})."
+
+    async def gmail_modify(a, ctx):
+        add, rem = [], []
+        act = a["action"]
+        if act == "archive": rem.append("INBOX")
+        elif act == "mark_read": rem.append("UNREAD")
+        elif act == "mark_unread": add.append("UNREAD")
+        elif act == "star": add.append("STARRED")
+        elif act == "unstar": rem.append("STARRED")
+        elif act == "trash":
+            for i in a["ids"]:
+                await api("POST", f"{GMAIL}/messages/{i}/trash")
+            return f"Moved {len(a['ids'])} to Trash (recoverable for 30 days)."
+        await api("POST", f"{GMAIL}/messages/batchModify", json={"ids": a["ids"], "addLabelIds": add, "removeLabelIds": rem})
+        return f"{act} applied to {len(a['ids'])} message(s)."
+
+    # ── Calendar ────────────────────────────────────────────────────
+    def iso(s: str | None, default: datetime) -> str:
+        if not s:
+            return default.isoformat()
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=edwin.tz)
+        return dt.isoformat()
+
+    async def cal_list(a, ctx):
+        now = datetime.now(edwin.tz)
+        start = iso(a.get("start"), now.replace(hour=0, minute=0, second=0, microsecond=0))
+        end = iso(a.get("end"), datetime.fromisoformat(start) + timedelta(days=int(a.get("days", 1))))
+        params = {"timeMin": start, "timeMax": end, "singleEvents": "true", "orderBy": "startTime", "maxResults": 100}
+        if a.get("query"):
+            params["q"] = a["query"]
+        d = await api("GET", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events", params=params)
+        items = d.get("items", [])
+        if not items:
+            return "Nothing on the calendar in that range."
+        out = []
+        for ev in items:
+            st = ev["start"].get("dateTime") or ev["start"].get("date")
+            en = ev["end"].get("dateTime") or ev["end"].get("date")
+            when = (datetime.fromisoformat(st).astimezone(edwin.tz).strftime("%a %d %b %I:%M %p") + "–" +
+                    datetime.fromisoformat(en).astimezone(edwin.tz).strftime("%I:%M %p")) if "T" in st else f"{st} (all day)"
+            who = ", ".join(x.get("email", "") for x in ev.get("attendees", [])[:6])
+            out.append(f"[{ev['id']}] {when}: {ev.get('summary', '(no title)')}"
+                       + (f" @ {ev['location']}" if ev.get("location") else "") + (f" · with {who}" if who else "")
+                       + (f" · {ev['hangoutLink']}" if ev.get("hangoutLink") else ""))
+        return "\n".join(out)
+
+    def ev_body(a: dict) -> dict:
+        body: dict = {}
+        if a.get("title"): body["summary"] = a["title"]
+        if a.get("description"): body["description"] = a["description"]
+        if a.get("location"): body["location"] = a["location"]
+        if a.get("start"):
+            if a.get("all_day"):
+                body["start"] = {"date": a["start"][:10]}
+                body["end"] = {"date": (a.get("end") or a["start"])[:10]}
+            else:
+                st = datetime.fromisoformat(iso(a["start"], datetime.now(edwin.tz)))
+                en = datetime.fromisoformat(iso(a["end"], st + timedelta(minutes=int(a.get("duration_minutes", 60))))) \
+                    if a.get("end") else st + timedelta(minutes=int(a.get("duration_minutes", 60)))
+                body["start"] = {"dateTime": st.isoformat(), "timeZone": tzname()}
+                body["end"] = {"dateTime": en.isoformat(), "timeZone": tzname()}
+        if a.get("attendees"):
+            body["attendees"] = [{"email": e} for e in a["attendees"]]
+        if a.get("reminder_minutes") is not None:
+            body["reminders"] = {"useDefault": False, "overrides": [{"method": "popup", "minutes": int(a["reminder_minutes"])}]}
+        return body
+
+    async def cal_create(a, ctx):
+        params = {"sendUpdates": "all" if a.get("notify_attendees") else "none"}
+        d = await api("POST", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events", json=ev_body(a), params=params)
+        return f"Created: {d.get('summary')} ({d.get('htmlLink')})"
+
+    async def cal_update(a, ctx):
+        d = await api("PATCH", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events/{a['id']}", json=ev_body(a),
+                      params={"sendUpdates": "all" if a.get("notify_attendees") else "none"})
+        return f"Updated: {d.get('summary')}"
+
+    async def cal_delete(a, ctx):
+        await api("DELETE", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events/{a['id']}")
+        return "Event deleted."
+
+    async def cal_free(a, ctx):
+        now = datetime.now(edwin.tz)
+        start = iso(a.get("start"), now)
+        end = iso(a.get("end"), datetime.fromisoformat(start) + timedelta(days=int(a.get("days", 1))))
+        d = await api("POST", f"{CAL}/freeBusy", json={"timeMin": start, "timeMax": end, "timeZone": tzname(),
+                                                        "items": [{"id": "primary"}]})
+        busy = d["calendars"]["primary"]["busy"]
+        if not busy:
+            return "Completely free in that window."
+        return "Busy:\n" + "\n".join(
+            f"- {datetime.fromisoformat(b['start']).astimezone(edwin.tz).strftime('%a %I:%M %p')} – "
+            f"{datetime.fromisoformat(b['end']).astimezone(edwin.tz).strftime('%I:%M %p')}" for b in busy) + \
+            "\n(Everything else in the window is free.)"
+
+    # ── Sheets ──────────────────────────────────────────────────────
+    def sheet_id(s: str) -> str:
+        m = re.search(r"/spreadsheets/d/([a-zA-Z0-9-_]+)", s)
+        return m.group(1) if m else s
+
+    async def sheets_read(a, ctx):
+        d = await api("GET", f"{SHEETS}/{sheet_id(a['spreadsheet'])}/values/{a.get('range', 'A1:Z200')}")
+        rows = d.get("values", [])
+        return "\n".join(" | ".join(map(str, r)) for r in rows) or "(empty)"
+
+    async def sheets_append(a, ctx):
+        d = await api("POST", f"{SHEETS}/{sheet_id(a['spreadsheet'])}/values/{a.get('range', 'A1')}:append",
+                      params={"valueInputOption": "USER_ENTERED", "insertDataOption": "INSERT_ROWS"},
+                      json={"values": a["rows"]})
+        return f"Appended {d.get('updates', {}).get('updatedRows', len(a['rows']))} row(s)."
+
+    async def sheets_info(a, ctx):
+        d = await api("GET", f"{SHEETS}/{sheet_id(a['spreadsheet'])}", params={"fields": "properties.title,sheets.properties"})
+        return d["properties"]["title"] + ": " + ", ".join(s["properties"]["title"] for s in d.get("sheets", []))
+
+    email_args = {"to": {"type": "string"}, "cc": {"type": "string"}, "subject": {"type": "string"},
+                  "body": {"type": "string"}, "reply_to_id": {"type": "string", "description": "message id to reply to"}}
+    ev = {"title": {"type": "string"}, "start": {"type": "string", "description": "ISO local datetime"},
+          "end": {"type": "string"}, "duration_minutes": {"type": "integer"}, "all_day": {"type": "boolean"},
+          "location": {"type": "string"}, "description": {"type": "string"},
+          "attendees": {"type": "array", "items": {"type": "string"}}, "reminder_minutes": {"type": "integer"},
+          "notify_attendees": {"type": "boolean"}, "calendar": {"type": "string"}}
+    show_mail = lambda a: f"To: {a.get('to')}\nCc: {a.get('cc', '')}\nSubject: {a.get('subject', '(reply)')}\n\n{a.get('body', '')}"  # noqa
+    show_ev = lambda a: "\n".join(f"{k}: {v}" for k, v in a.items())  # noqa
+    G = dict(group="google")
+    return [
+        Tool("gmail_search", "Search Gmail with Gmail syntax (default: unread in inbox). e.g. 'from:bob newer_than:7d', "
+             "'is:important is:unread', 'subject:invoice has:attachment'.",
+             schema({"query": {"type": "string"}, "max": {"type": "integer"}}), gmail_search, **G),
+        Tool("gmail_read", "Read one email in full by id.", schema({"id": {"type": "string"}}, ["id"]), gmail_read, **G),
+        Tool("gmail_draft", "Create a Gmail draft (or reply draft) for the user to review. Prefer this over sending.",
+             schema(email_args, ["to", "body"]), gmail_draft, **G),
+        Tool("gmail_send", "Send an email from the user's Gmail (always shown for approval first).",
+             schema(email_args, ["to", "body"]), gmail_send, confirm="always", confirm_text=show_mail, **G),
+        Tool("gmail_modify", "Archive, mark read/unread, star/unstar, or trash messages.",
+             schema({"ids": {"type": "array", "items": {"type": "string"}},
+                     "action": {"type": "string", "enum": ["archive", "mark_read", "mark_unread", "star", "unstar", "trash"]}},
+                    ["ids", "action"]), gmail_modify,
+             confirm=lambda a: "always" if a.get("action") == "trash" else "ask", **G),
+        Tool("calendar_list", "List calendar events (default today). Use days=7 for the week, query to search.",
+             schema({"start": {"type": "string"}, "end": {"type": "string"}, "days": {"type": "integer"},
+                     "query": {"type": "string"}, "calendar": {"type": "string"}}), cal_list, **G),
+        Tool("calendar_create", "Create a calendar event.", schema(ev, ["title", "start"]), cal_create,
+             confirm="ask", confirm_text=show_ev, **G),
+        Tool("calendar_update", "Change an event (move, rename, invite people…).", schema({"id": {"type": "string"}, **ev}, ["id"]),
+             cal_update, confirm="ask", confirm_text=show_ev, **G),
+        Tool("calendar_delete", "Delete a calendar event.", schema({"id": {"type": "string"}, "calendar": {"type": "string"}}, ["id"]),
+             cal_delete, confirm="always", **G),
+        Tool("calendar_free_time", "When is the user busy/free in a window.",
+             schema({"start": {"type": "string"}, "end": {"type": "string"}, "days": {"type": "integer"}}), cal_free, **G),
+        Tool("sheets_read", "Read a range from a Google Sheet (URL or id; range like 'Sheet1!A1:F100').",
+             schema({"spreadsheet": {"type": "string"}, "range": {"type": "string"}}, ["spreadsheet"]), sheets_read, **G),
+        Tool("sheets_info", "Spreadsheet title and tab names.", schema({"spreadsheet": {"type": "string"}}, ["spreadsheet"]),
+             sheets_info, **G),
+        Tool("sheets_append", "Append rows to a Google Sheet.",
+             schema({"spreadsheet": {"type": "string"}, "range": {"type": "string"},
+                     "rows": {"type": "array", "items": {"type": "array"}}}, ["spreadsheet", "rows"]),
+             sheets_append, confirm="ask", confirm_text=lambda a: "\n".join(map(str, a.get("rows", []))), **G),
+    ]

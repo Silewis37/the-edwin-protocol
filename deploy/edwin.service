@@ -1,0 +1,15 @@
+# /etc/systemd/system/edwin.service   (the installer writes this for you in Server mode)
+[Unit]
+Description=Edwin assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=edwin
+WorkingDirectory=/opt/edwin
+ExecStart=/opt/edwin/.venv/bin/python -m edwin serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

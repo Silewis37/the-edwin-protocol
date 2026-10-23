@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#03080F">
+<title>Edwin</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@75..125,300..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/hud.css">
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <form id="login-form" class="login-card">
+    <svg class="login-mark" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="12"/><circle cx="32" cy="32" r="4"/></svg>
+    <h1>Edwin</h1>
+    <p>Enter the access token shown when Edwin started (or run <code>edwin token</code>).</p>
+    <input id="login-token" type="password" autocomplete="current-password" placeholder="Access token" required>
+    <button class="btn primary" type="submit">Unlock</button>
+    <p class="login-err" id="login-err" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="brand-dot" id="link-dot" title="Connection"></span><span id="brand-name">Edwin</span></div>
+    <div class="chips" id="chips">
+      <span class="chip" id="chip-speaker" title="Who Edwin thinks is speaking">No voice yet</span>
+      <span class="chip" id="chip-model" title="Model"></span>
+      <span class="chip warn" id="chip-privacy" hidden>Privacy lockdown</span>
+    </div>
+    <div class="top-right">
+      <div class="clock"><span id="clock-time">--:--</span><span id="clock-date"></span></div>
+      <button class="icon-btn" id="btn-sessions" title="Conversations" aria-label="Conversations"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></button>
+      <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+
+  <nav class="mobile-tabs" id="mobile-tabs">
+    <button data-pane="center" class="on">Edwin</button>
+    <button data-pane="thread">Conversation</button>
+    <button data-pane="rail">Status</button>
+  </nav>
+
+  <aside class="rail pane" id="pane-rail">
+    <section class="panel" id="panel-presence">
+      <h2>Presence</h2>
+      <div id="presence-mini" class="presence-mini"><p class="empty">Add your phones in Settings → Presence.</p></div>
+    </section>
+    <section class="panel">
+      <h2>Power <span class="sub" id="power-label"></span></h2>
+      <div class="power"><div class="power-fill" id="power-fill"></div></div>
+      <p class="tiny" id="power-detail">Today's API spend against your daily budget.</p>
+    </section>
+    <section class="panel">
+      <h2>Tracking</h2>
+      <div id="metrics-mini" class="metrics-mini"><p class="empty">Say “Edwin, track my weight at 182” to start a metric.</p></div>
+    </section>
+    <section class="panel">
+      <h2>Coming up</h2>
+      <ul id="jobs-mini" class="jobs-mini"><li class="empty">Nothing scheduled.</li></ul>
+    </section>
+  </aside>
+
+  <main class="center pane on" id="pane-center">
+    <div class="reactor-wrap">
+      <canvas id="reactor" aria-hidden="true"></canvas>
+      <div class="reactor-state" id="reactor-state">Offline</div>
+    </div>
+    <p class="caption" id="caption" aria-live="polite"></p>
+    <section class="panel transcript-panel" id="transcript-panel" hidden>
+      <h2><span id="transcript-title">Meeting transcript</span>
+        <button class="btn small" id="transcript-copy" type="button">Copy</button>
+        <button class="btn small" id="transcript-end" type="button">Finish</button></h2>
+      <div class="transcript" id="transcript"></div>
+    </section>
+    <div class="holo" id="holo"></div>
+    <section class="panel browser-panel" id="browser-panel" hidden>
+      <h2>Edwin's browser <a id="browser-url" class="sub" target="_blank" rel="noopener"></a>
+        <button class="icon-btn small" id="browser-close" aria-label="Hide browser view">×</button></h2>
+      <img id="browser-frame" alt="What Edwin's browser is showing">
+    </section>
+  </main>
+
+  <section class="thread pane" id="pane-thread">
+    <div class="thread-head">
+      <h2 id="session-title">Conversation</h2>
+      <select id="persona-select" class="mini-select" aria-label="Persona" title="Persona for this conversation"></select>
+      <button class="link" id="btn-project" title="Standing instructions for this conversation">Instructions</button>
+      <button class="link" id="btn-temp" title="Temporary chat: nothing remembered">Temporary</button>
+      <button class="link" id="btn-new-session">New</button>
+    </div>
+    <div class="messages" id="messages" aria-live="polite"></div>
+  </section>
+
+  <footer class="dock">
+    <div class="mic-modes" role="radiogroup" aria-label="Listening mode" id="mic-modes">
+      <button role="radio" data-mode="off" title="Microphone off">Off</button>
+      <button role="radio" data-mode="wake" title="Always listening for “Edwin”">Wake word</button>
+      <button role="radio" data-mode="ptt" title="Hold the mic button or the space bar">Push to talk</button>
+      <button role="radio" data-mode="open" title="Hands-free: everything you say goes to Edwin">Conversation</button>
+      <button role="radio" data-mode="meeting" title="Transcribe a meeting silently; Edwin summarises it when you stop">Meeting</button>
+      <button role="radio" data-mode="dictate" title="Speech to text you can copy anywhere">Dictate</button>
+    </div>
+    <button class="mic" id="mic" aria-label="Hold to talk"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="mic-level" id="mic-level"></span></button>
+    <form class="composer" id="composer">
+      <label class="attach" title="Attach image or file"><input type="file" id="file-input" multiple hidden><svg viewBox="0 0 24 24"><path d="M21 12.5 12.5 21a5 5 0 0 1-7-7L14 5.5a3.5 3.5 0 0 1 5 5L10.5 19a2 2 0 0 1-3-3L15 8.5"/></svg></label>
+      <div class="attachments" id="attachments"></div>
+      <textarea id="input" rows="1" placeholder="Ask Edwin anything…" aria-label="Message"></textarea>
+      <select id="focus" class="mini-select" aria-label="Search focus" title="Where Edwin searches">
+        <option value="">All sources</option><option value="academic">Academic</option><option value="news">News</option>
+        <option value="reddit">Reddit</option><option value="youtube">YouTube</option><option value="social">Social &amp; forums</option>
+        <option value="shopping">Shopping</option>
+      </select>
+      <button type="button" class="toggle" id="btn-research" title="Deep research: a cited report saved to a file">Research</button>
+      <button type="button" class="toggle" id="btn-deep" title="Deep mode: the strongest model, thinks longer">Deep</button>
+      <button type="button" class="toggle" id="btn-voiceout" title="Speak replies aloud">Voice</button>
+      <button class="btn primary send" id="send" type="submit" aria-label="Send">Send</button>
+      <button class="btn danger" id="stop" type="button" hidden>Stop</button>
+    </form>
+  </footer>
+</div>
+
+<div class="confirm" id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="confirm-card">
+    <h3 id="confirm-title"></h3>
+    <pre id="confirm-detail"></pre>
+    <p class="tiny">Say “yes” or “no”, or choose below.</p>
+    <div class="row end"><button class="btn" id="confirm-no">Decline</button><button class="btn primary" id="confirm-yes">Approve</button></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<div class="sheet" id="sessions-sheet" hidden>
+  <div class="sheet-card">
+    <div class="row"><h3>Conversations</h3><button class="icon-btn" data-close aria-label="Close">×</button></div>
+    <ul id="sessions-list" class="sessions-list"></ul>
+  </div>
+</div>
+
+<div class="settings" id="settings" hidden role="dialog" aria-modal="true" aria-label="Settings">
+  <div class="settings-shell">
+    <nav class="settings-nav" id="settings-nav"></nav>
+    <div class="settings-body" id="settings-body"></div>
+    <button class="icon-btn settings-close" id="settings-close" aria-label="Close settings">×</button>
+  </div>
+</div>
+
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

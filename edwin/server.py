@@ -1,0 +1,837 @@
+"""HTTP + WebSocket server: serves the HUD and the API every client (HUD, CLI, phone, sensor) uses."""
+from __future__ import annotations
+
+import asyncio
+import os
+import base64
+import hmac
+import json
+import logging
+import time
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__, integrations, protocols
+from .app import Edwin
+from .config import SECRET_FIELDS, get_settings, update_settings
+from .tools.files import safe_path
+from .updater import detached as _detached
+from .tools.tracker import latest_metrics, series
+from .voice.audio import pcm16_b64_to_float, decode_any
+from .voice.speaker import ENROLL_PHRASES
+from .voice.tts import EDGE_VOICES
+
+log = logging.getLogger("edwin.server")
+WEB = Path(__file__).resolve().parent / "web"
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+edwin: Edwin | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global edwin
+    edwin = Edwin(get_settings())
+    await edwin.start()
+    yield
+    await edwin.stop()
+
+
+app = FastAPI(title="Edwin", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
+
+
+# ── auth ────────────────────────────────────────────────────────────
+def _token_ok(tok: str | None) -> bool:
+    return bool(tok) and hmac.compare_digest(tok, edwin.settings.auth_token)
+
+
+def _trusted_local(host: str | None) -> bool:
+    return host in LOOPBACK and edwin.settings.host in LOOPBACK
+
+
+def authed(request: Request) -> None:
+    tok = (request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+           or request.cookies.get("edwin_token") or request.query_params.get("token"))
+    if _token_ok(tok) or _trusted_local(request.client.host if request.client else None):
+        return
+    raise HTTPException(401, "Unauthorized — open Edwin with your access token.")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = "microphone=(self), geolocation=(self)"
+    return resp
+
+
+# ── HUD ─────────────────────────────────────────────────────────────
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    tok = request.query_params.get("token")
+    if tok and _token_ok(tok):
+        resp = RedirectResponse("/")
+        resp.set_cookie("edwin_token", tok, httponly=True, samesite="lax", max_age=365 * 86400,
+                        secure=request.url.scheme == "https")
+        return resp
+    return FileResponse(WEB / "index.html")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return JSONResponse({"name": edwin.settings.assistant_name, "short_name": edwin.settings.assistant_name,
+                         "start_url": "/", "display": "standalone", "background_color": "#02060c",
+                         "theme_color": "#02060c", "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+
+
+app.mount("/static", StaticFiles(directory=str(WEB)), name="static")
+
+
+@app.get("/health")
+async def health():
+    return {"ok": True, "version": __version__}
+
+
+@app.post("/api/login")
+async def login(request: Request):
+    body = await request.json()
+    if not _token_ok(body.get("token")):
+        raise HTTPException(401, "Wrong access token")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie("edwin_token", body["token"], httponly=True, samesite="lax", max_age=365 * 86400,
+                    secure=request.url.scheme == "https")
+    return resp
+
+
+@app.get("/api/whoami")
+async def whoami(request: Request):
+    try:
+        authed(request)
+        return {"ok": True}
+    except HTTPException:
+        return {"ok": False}
+
+
+# ── state snapshot for the HUD ──────────────────────────────────────
+@app.get("/api/state")
+async def state(request: Request):
+    authed(request)
+    e = edwin
+    return {
+        "version": __version__, "settings": e.settings.public_dict(), "people": e.people.list(),
+        "integrations": integrations.status(e.settings), "presence": e.presence.summary(),
+        "jobs": e.scheduler.upcoming(20), "metrics": latest_metrics(e.db), "protocols": protocols.list_protocols(e.db),
+        "usage": e.usage_today(), "sessions": e.sessions.list()[:30], "voices": EDGE_VOICES,
+        "stt_available": e.stt.available and e.settings.stt_provider == "whisper",
+        "speaker_backend": e.people.engine.backend, "privacy": e.db.kv_get("privacy_mode", False),
+        "oauth": {"google": e.oauth.connected("google"), "quickbooks": e.oauth.connected("quickbooks"),
+                  "quickbooks_info": e.oauth.info("quickbooks")},
+        "public_url": e.public_url(), "enroll_phrases": ENROLL_PHRASES,
+        "api_catalog": _catalog_summary(),
+        "alerts": e.db.kv_get("alerts", []),
+        "mcp": e.mcp.status, "telegram": e.telegram.status, "computers": e.nodes.list(),
+        "discord": {"status": e.discord.status, "invite": e.discord.invite_url()},
+    }
+
+
+def _catalog_summary() -> dict:
+    p = Path(__file__).resolve().parent / "data" / "public_apis.json"
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        counts: dict[str, int] = {}
+        for a in d["apis"]:
+            counts[a["category"]] = counts.get(a["category"], 0) + 1
+        return {"total": len(d["apis"]), "summary": d.get("summary", {}), "categories": counts}
+    except Exception:
+        return {"total": 0, "summary": {}, "categories": {}}
+
+
+@app.get("/api/apis")
+async def apis(request: Request, q: str = "", category: str = "", tier: str = "", limit: int = 100):
+    authed(request)
+    p = Path(__file__).resolve().parent / "data" / "public_apis.json"
+    d = json.loads(p.read_text(encoding="utf-8"))
+    status_file = edwin.settings.data_path / "api_status.json"
+    alive = json.loads(status_file.read_text()) if status_file.exists() else {}
+    words = q.lower().split()
+    out = []
+    for a in d["apis"]:
+        if category and a["category"] != category:
+            continue
+        if tier and a["tier"] != tier:
+            continue
+        hay = f"{a['name']} {a['description']}".lower()
+        if words and not all(w in hay for w in words):
+            continue
+        out.append({**a, "alive": alive.get(a["id"])})
+        if len(out) >= limit:
+            break
+    return {"apis": out}
+
+
+# ── settings ────────────────────────────────────────────────────────
+@app.post("/api/settings")
+async def set_settings(request: Request):
+    authed(request)
+    changes = await request.json()
+    # Empty strings for secrets mean "unchanged" unless explicitly cleared
+    for k in list(changes):
+        if k in SECRET_FIELDS and changes[k] in ("", None, True) and not changes.get(f"__clear_{k}"):
+            changes.pop(k)
+    update_settings({k: v for k, v in changes.items() if not k.startswith("__")})
+    edwin.on_settings_changed()
+    return {"ok": True, "settings": edwin.settings.public_dict()}
+
+
+@app.post("/api/integrations/{iid}")
+async def set_integration(iid: str, request: Request):
+    authed(request)
+    body = await request.json()
+    i = integrations.BY_ID.get(iid)
+    if not i:
+        raise HTTPException(404)
+    changes = {k: v for k, v in (body.get("fields") or {}).items()
+               if not (k in SECRET_FIELDS and v in ("", None, True))}
+    if "enabled" in body:
+        cur = dict(edwin.settings.integrations or {})
+        cur[iid] = bool(body["enabled"])
+        changes["integrations"] = cur
+    update_settings(changes)
+    edwin.on_settings_changed()
+    return {"ok": True, "integrations": integrations.status(edwin.settings)}
+
+
+@app.get("/api/guides/{gid}")
+async def guide(gid: str, request: Request):
+    authed(request)
+    p = Path(__file__).resolve().parent / "data" / "guides" / f"{gid.replace('/', '').replace('..', '')}.md"
+    if not p.exists():
+        raise HTTPException(404)
+    return {"markdown": p.read_text(encoding="utf-8")}
+
+
+@app.post("/api/apikeys")
+async def add_api_key(request: Request):
+    authed(request)
+    b = await request.json()
+    keys = dict(edwin.settings.api_keys or {})
+    if b.get("delete"):
+        keys.pop(b["host"], None)
+    else:
+        entry = {"value": b["value"]}
+        if b.get("header"):
+            entry["header"] = b["header"]
+        else:
+            entry["param"] = b.get("param") or "api_key"
+        keys[b["host"].strip().lower()] = entry
+    update_settings({"api_keys": keys})
+    return {"ok": True, "hosts": sorted(keys)}
+
+
+@app.get("/api/apikeys")
+async def list_api_keys(request: Request):
+    authed(request)
+    return {"hosts": [{"host": h, "via": v.get("header") or ("?" + v.get("param", "api_key"))}
+                      for h, v in (edwin.settings.api_keys or {}).items()]}
+
+
+# ── people & voice enrollment ───────────────────────────────────────
+@app.get("/api/people")
+async def people(request: Request):
+    authed(request)
+    return {"people": edwin.people.list(), "backend": edwin.people.engine.backend}
+
+
+@app.post("/api/people")
+async def people_add(request: Request):
+    authed(request)
+    b = await request.json()
+    p = edwin.people.upsert(b["name"], b.get("role", "member"), b.get("honorific", ""), b.get("notes", ""))
+    return {"ok": True, "person": {k: v for k, v in p.items() if k not in ("embedding", "samples")}}
+
+
+@app.delete("/api/people/{name}")
+async def people_del(name: str, request: Request):
+    authed(request)
+    return {"ok": edwin.people.delete(name)}
+
+
+@app.post("/api/people/{name}/enroll")
+async def enroll(name: str, request: Request):
+    authed(request)
+    b = await request.json()
+    audio = pcm16_b64_to_float(b["pcm16"])
+    try:
+        return await asyncio.to_thread(edwin.people.enroll_sample, name, audio)
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+
+
+@app.post("/api/people/{name}/reset_voice")
+async def reset_voice(name: str, request: Request):
+    authed(request)
+    edwin.people.reset_voice(name)
+    return {"ok": True}
+
+
+@app.post("/api/voice/identify")
+async def identify(request: Request):
+    authed(request)
+    b = await request.json()
+    person, info = await asyncio.to_thread(edwin.people.identify, pcm16_b64_to_float(b["pcm16"]))
+    return {"name": person.name, "role": person.role, **info}
+
+
+@app.post("/api/tts/preview")
+async def tts_preview(request: Request):
+    authed(request)
+    b = await request.json()
+    res = await edwin.tts.synth(b.get("text") or f"Good evening. {edwin.settings.assistant_name} at your service.")
+    if not res:
+        return JSONResponse({"browser": True})
+    return Response(res[0], media_type=res[1])
+
+
+# ── presence ────────────────────────────────────────────────────────
+@app.get("/api/presence")
+async def presence(request: Request):
+    authed(request)
+    return {"devices": edwin.presence.summary(), "public_url": edwin.public_url(),
+            "ble": {"available": edwin.presence.ble.available, "error": edwin.presence.ble.error}}
+
+
+@app.post("/api/presence/devices")
+async def presence_device(request: Request):
+    authed(request)
+    b = await request.json()
+    name = b.pop("name")
+    d = edwin.presence.upsert(name, **b)
+    return {"ok": True, "device": {k: v for k, v in d.items()}}
+
+
+@app.delete("/api/presence/devices/{name}")
+async def presence_device_del(name: str, request: Request):
+    authed(request)
+    edwin.presence.delete(name)
+    return {"ok": True}
+
+
+@app.get("/api/presence/ble_scan")
+async def ble_scan(request: Request, seconds: float = 6):
+    authed(request)
+    found = await edwin.presence.ble.scan(min(seconds, 15))
+    return {"devices": found, "available": edwin.presence.ble.available, "error": edwin.presence.ble.error}
+
+
+@app.post("/api/presence/devices/{name}/calibrate")
+async def presence_calibrate(name: str, request: Request):
+    authed(request)
+    return await edwin.presence.calibrate(name)
+
+
+@app.post("/api/presence/observe")
+async def presence_observe(request: Request):
+    """Reports from `edwin sensor` running on a home computer."""
+    authed(request)
+    await edwin.presence.observe(await request.json())
+    return {"ok": True, "devices": [{"name": d["name"], "lan_host": d["lan_host"], "ble_id": d["ble_id"],
+                                     "ble_name": d["ble_name"]} for d in edwin.presence.devices()]}
+
+
+@app.api_route("/api/presence/{key}", methods=["GET", "POST"])
+async def presence_webhook(key: str, request: Request):
+    """Phone geofence webhook (iPhone Shortcuts / Android MacroDroid / Tasker). The key itself is the secret."""
+    d = edwin.presence.get(key)
+    if not d or d["webhook_key"] != key:
+        raise HTTPException(404)
+    data = dict(request.query_params)
+    if request.method == "POST":
+        try:
+            data.update(await request.json())
+        except Exception:
+            try:
+                data.update(dict(await request.form()))
+            except Exception:
+                pass
+
+    def num(v):
+        try:
+            return float(str(v).replace(",", ".")) if v not in (None, "") else None
+        except ValueError:
+            return None
+    lat, lon = num(data.get("lat") or data.get("latitude")), num(data.get("lon") or data.get("lng") or data.get("longitude"))
+    st = await edwin.presence.gps_update(key, lat, lon, num(data.get("accuracy") or data.get("acc")),
+                                         str(data.get("event", "")).lower())
+    return {"ok": True, "zone": st.get("zone"), "distance_m": st.get("distance_m")}
+
+
+# ── data ────────────────────────────────────────────────────────────
+@app.get("/api/metrics")
+async def metrics(request: Request):
+    authed(request)
+    return {"metrics": latest_metrics(edwin.db)}
+
+
+@app.get("/api/metrics/{name}")
+async def metric(name: str, request: Request, days: float = 30):
+    authed(request)
+    return {"name": name, "points": series(edwin.db, name, time.time() - days * 86400)}
+
+
+@app.get("/api/jobs")
+async def jobs(request: Request):
+    authed(request)
+    return {"jobs": edwin.scheduler.upcoming(50)}
+
+
+@app.delete("/api/jobs/{jid}")
+async def job_del(jid: int, request: Request):
+    authed(request)
+    return {"ok": edwin.scheduler.cancel(jid)}
+
+
+@app.post("/api/protocols")
+async def protocol_save(request: Request):
+    authed(request)
+    b = await request.json()
+    steps = b["steps"] if isinstance(b["steps"], list) else [s for s in b["steps"].split("\n") if s.strip()]
+    edwin.db.execute("INSERT INTO protocols(name,description,steps,builtin,created) VALUES(?,?,?,0,?) ON CONFLICT(name) "
+                     "DO UPDATE SET description=excluded.description, steps=excluded.steps",
+                     (b["name"].lower().strip(), b.get("description", ""), json.dumps(steps), time.time()))
+    return {"ok": True, "protocols": protocols.list_protocols(edwin.db)}
+
+
+@app.delete("/api/protocols/{name}")
+async def protocol_del(name: str, request: Request):
+    authed(request)
+    edwin.db.execute("DELETE FROM protocols WHERE name=? AND builtin=0", (name,))
+    return {"ok": True}
+
+
+@app.get("/api/sessions")
+async def sessions(request: Request):
+    authed(request)
+    return {"sessions": edwin.sessions.list()}
+
+
+@app.get("/api/sessions/{sid}/messages")
+async def session_messages(sid: str, request: Request):
+    authed(request)
+    rows = edwin.sessions.load_with_ids(sid)
+    out = []
+    for r in rows:
+        c = r["content"]
+        if r["role"] == "user" and isinstance(c, list) and any(b.get("type") == "tool_result" for b in c):
+            continue
+        text = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if b.get("type") == "text")
+        if text.strip():
+            out.append({"role": r["role"], "text": text, "speaker": r["speaker"], "ts": r["created"]})
+    return {"messages": out[-200:], "summary": edwin.sessions.summary(sid)}
+
+
+@app.post("/api/sessions/{sid}/meta")
+async def session_meta(sid: str, request: Request):
+    authed(request)
+    b = await request.json()
+    meta = edwin.sessions.set_meta(sid, persona=b.get("persona"), instructions=b.get("instructions"))
+    if b.get("title"):
+        edwin.sessions.ensure(sid)
+        edwin.sessions.set_title(sid, b["title"])
+    return {"ok": True, "meta": meta}
+
+
+@app.post("/api/sessions/{sid}/clear")
+async def session_clear(sid: str, request: Request):
+    authed(request)
+    edwin.sessions.clear(sid)
+    return {"ok": True}
+
+
+@app.get("/api/files/{path:path}")
+async def files(path: str, request: Request):
+    authed(request)
+    try:
+        p = safe_path(edwin.settings.workspace_path, path)
+    except ValueError:
+        raise HTTPException(404)
+    if not p.is_file():
+        raise HTTPException(404)
+    return FileResponse(p, filename=p.name)
+
+
+@app.post("/api/upload")
+async def upload(request: Request):
+    authed(request)
+    form = await request.form()
+    saved = []
+    for _, f in form.multi_items():
+        if hasattr(f, "filename") and f.filename:
+            dest = safe_path(edwin.settings.workspace_path, f"uploads/{Path(f.filename).name}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(await f.read())
+            saved.append(f"uploads/{dest.name}")
+    return {"saved": saved}
+
+
+@app.get("/api/diagnostics")
+async def diagnostics(request: Request):
+    authed(request)
+    return await edwin.diagnostics()
+
+
+@app.post("/api/chat")
+async def chat(request: Request):
+    """Simple REST entry (scripts, shortcuts, other apps)."""
+    authed(request)
+    b = await request.json()
+    person = edwin.people.resolve_typed(b.get("as"))
+    text = await edwin.agent.respond(b.get("session", "api"), b["text"], person, source="api", deep=b.get("deep", False))
+    return {"text": text}
+
+
+@app.get("/api/nodes")
+async def nodes(request: Request):
+    authed(request)
+    return {"computers": edwin.nodes.list(), "local": edwin.nodes.local_name,
+            "node_config_path": edwin.nodes.local_cfg.get("_path", "")}
+
+
+@app.post("/api/nodes/{name}/vpn")
+async def node_vpn(name: str, request: Request):
+    authed(request)
+    b = await request.json()
+    res = await edwin.nodes.command(name, f"vpn.{b.get('action', 'list')}",
+                                    {"profile": b.get("profile", ""), "minutes": b.get("minutes") or 0})
+    edwin.db.log("vpn", {"by": "hud", "computer": name, **b, "ok": res.get("ok")})
+    return res
+
+
+@app.get("/api/extras")
+async def extras(request: Request):
+    authed(request)
+    return {"alerts": edwin.db.kv_get("alerts", []), "place_reminders": edwin.db.kv_get("place_reminders", []),
+            "lists": edwin.db.kv_get("lists", {}), "privacy": edwin.db.kv_get("privacy_mode", False)}
+
+
+@app.post("/api/extras")
+async def extras_set(request: Request):
+    authed(request)
+    b = await request.json()
+    if "delete_alert" in b:
+        edwin.alerts.remove(int(b["delete_alert"]))
+    if "delete_place_reminder" in b:
+        edwin.db.kv_set("place_reminders", [p for p in edwin.db.kv_get("place_reminders", []) if p["id"] != int(b["delete_place_reminder"])])
+    if "privacy" in b:
+        edwin.db.kv_set("privacy_mode", bool(b["privacy"]))
+        edwin.hub.broadcast_nowait({"type": "status", "privacy": bool(b["privacy"])})
+    if "lists" in b:
+        edwin.db.kv_set("lists", b["lists"])
+    return {"ok": True}
+
+
+@app.get("/api/usage")
+async def usage(request: Request, days: int = 14):
+    authed(request)
+    rows = edwin.db.query("SELECT date(ts,'unixepoch','localtime') d, SUM(cost) c, SUM(input) i, SUM(output) o, "
+                          "SUM(web_searches) w FROM usage WHERE ts>? GROUP BY d ORDER BY d", (time.time() - days * 86400,))
+    return {"days": rows}
+
+
+@app.get("/api/plugins")
+async def plugins_list(request: Request):
+    authed(request)
+    from .updater import ROOT
+    return {"plugins": edwin.plugins.list(), "dir": str(edwin.plugins.dir), "version": __version__,
+            "git": (ROOT / ".git").exists(), "backups": sorted(p.name for p in (edwin.settings.data_path / "backups").glob("*.zip"))
+            if (edwin.settings.data_path / "backups").exists() else [],
+            "update_log": (edwin.settings.data_path / "update.log").read_text(errors="replace")[-4000:]
+            if (edwin.settings.data_path / "update.log").exists() else ""}
+
+
+@app.post("/api/plugins")
+async def plugins_action(request: Request):
+    authed(request)
+    b = await request.json()
+    if b.get("action") == "reload":
+        edwin.plugins.load_all()
+    elif b.get("action") == "toggle":
+        edwin.plugins.set_enabled(b["id"], bool(b["enabled"]))
+    elif b.get("action") == "remove":
+        edwin.plugins.remove(b["id"])
+    edwin.hub.broadcast_nowait({"type": "settings"})
+    return {"ok": True, "plugins": edwin.plugins.list()}
+
+
+@app.post("/api/plugins/upload")
+async def plugins_upload(request: Request):
+    authed(request)
+    form = await request.form()
+    names = []
+    for _, f in form.multi_items():
+        if hasattr(f, "filename") and f.filename and f.filename.endswith(".py"):
+            code = (await f.read()).decode("utf-8")
+            try:
+                compile(code, f.filename, "exec")
+            except SyntaxError as ex:
+                return {"ok": False, "error": f"{f.filename}: {ex}"}
+            dest = edwin.plugins.dir / Path(f.filename).name
+            dest.write_text(code, encoding="utf-8")
+            names.append(dest.name)
+            from .updater import plugin_requirements
+            reqs = plugin_requirements(dest)
+            if reqs:
+                import subprocess
+                import sys
+                await asyncio.to_thread(subprocess.run, [sys.executable, "-m", "pip", "install", "-q", *reqs])
+    edwin.plugins.load_all()
+    return {"ok": True, "installed": names, "plugins": edwin.plugins.list()}
+
+
+@app.post("/api/shutdown")
+async def shutdown(request: Request):
+    """Exit so the tray watchdog (or service manager) starts a fresh Edwin — used after updates."""
+    authed(request)
+    asyncio.get_running_loop().call_later(1.0, lambda: os._exit(3))
+    return {"ok": True}
+
+
+@app.post("/api/update")
+async def update_start(request: Request):
+    """Start an update in the background. Accepts an uploaded .zip, a URL, or nothing (git / update_source)."""
+    authed(request)
+    import subprocess
+    import sys
+    args = [sys.executable, "-m", "edwin", "update"]
+    ctype = request.headers.get("content-type", "")
+    if "multipart" in ctype:
+        form = await request.form()
+        f = form.get("file")
+        if not f or not f.filename.endswith(".zip"):
+            return {"ok": False, "error": "Choose the New-Edwin .zip file."}
+        dest = edwin.settings.data_path / "incoming-update.zip"
+        dest.write_bytes(await f.read())
+        args += ["--zip", str(dest)]
+    else:
+        try:
+            b = await request.json()
+        except Exception:
+            b = {}
+        if b.get("url"):
+            args += ["--url", b["url"]]
+        if b.get("rollback"):
+            args = [sys.executable, "-m", "edwin", "update", "--rollback"]
+    log_path = edwin.settings.data_path / "update.log"
+    with open(log_path, "w") as f:
+        subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT, **_detached(),
+                         cwd=str(Path(__file__).resolve().parent.parent))
+    return {"ok": True, "message": "Update started — Edwin backs up, installs, then restarts. Refresh in a minute."}
+
+
+# ── OAuth ───────────────────────────────────────────────────────────
+@app.get("/api/oauth/{provider}/start")
+async def oauth_start(provider: str, request: Request):
+    authed(request)
+    try:
+        return RedirectResponse(edwin.oauth.authorize_url(provider))
+    except Exception as ex:
+        return HTMLResponse(f"<h3>{ex}</h3>", status_code=400)
+
+
+@app.get("/api/oauth/{provider}/callback")
+async def oauth_callback(provider: str, request: Request, code: str = "", state: str = "", realmId: str = "",
+                         error: str = ""):
+    if error:
+        return HTMLResponse(f"<h3>Connection cancelled: {error}</h3><p><a href='/'>Back to Edwin</a></p>")
+    try:
+        await edwin.oauth.exchange(provider, code, state, {"realm_id": realmId} if realmId else None)
+    except Exception as ex:
+        return HTMLResponse(f"<h3>Connection failed</h3><pre>{ex}</pre><p><a href='/'>Back to Edwin</a></p>", 400)
+    edwin.hub.broadcast_nowait({"type": "settings"})
+    return HTMLResponse(f"<body style='background:#02060c;color:#7fe9ff;font-family:sans-serif;padding:40px'>"
+                        f"<h2>{provider.title()} connected.</h2><p>You can close this tab.</p>"
+                        f"<script>setTimeout(()=>location='/',1500)</script></body>")
+
+
+@app.post("/api/oauth/quickbooks/manual")
+async def qb_manual(request: Request):
+    authed(request)
+    b = await request.json()
+    edwin.oauth.save_manual("quickbooks", b["refresh_token"].strip(), {"realm_id": b["realm_id"].strip()})
+    try:
+        await edwin.oauth.access_token("quickbooks")
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True}
+
+
+@app.post("/api/oauth/{provider}/disconnect")
+async def oauth_disconnect(provider: str, request: Request):
+    authed(request)
+    edwin.oauth.disconnect(provider)
+    return {"ok": True}
+
+
+# ── WebSocket: the live channel ─────────────────────────────────────
+@app.websocket("/ws")
+async def ws(websocket: WebSocket):
+    tok = websocket.query_params.get("token") or websocket.cookies.get("edwin_token")
+    host = websocket.client.host if websocket.client else None
+    if not (_token_ok(tok) or _trusted_local(host)):
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+    e = edwin
+    client = e.hub.add(kind=websocket.query_params.get("kind", "hud"))
+    client.last_active = time.time()  # type: ignore[attr-defined]
+
+    async def sender():
+        while True:
+            msg = await client.send_queue.get()
+            await websocket.send_text(msg)
+
+    send_task = asyncio.create_task(sender())
+    tasks: set[asyncio.Task] = set()
+
+    def spawn(coro):
+        t = asyncio.create_task(coro)
+        tasks.add(t)
+        t.add_done_callback(tasks.discard)
+
+    if client.kind == "node":
+        send_task.cancel()  # the node session runs its own sender
+        await _node_session(websocket, client)
+        return
+    await websocket.send_text(json.dumps({"type": "welcome", "client_id": client.id, "version": __version__,
+                                          "name": e.settings.assistant_name}))
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                m = json.loads(raw)
+            except Exception:
+                continue
+            t = m.get("type")
+            client.last_active = time.time()  # type: ignore[attr-defined]
+            if t == "hello":
+                client.session_id = m.get("session") or "main"
+                client.voice_out = bool(m.get("voice_out", True))
+                client.speak_typed = bool(m.get("speak_typed", False))  # type: ignore[attr-defined]
+                client.profile = m.get("profile") or ""  # type: ignore[attr-defined]
+                if m.get("greet"):
+                    spawn(_greet(client))
+            elif t == "chat":
+                person = e.people.resolve_typed(getattr(client, "profile", "") or None)
+                text = m["text"]
+                if m.get("research"):
+                    text = f"Engage the 'research' protocol on: {text}"
+                spawn(e.voice.run_turn(client, text, person, images=m.get("images"),
+                                       deep=bool(m.get("deep") or m.get("research")), focus=m.get("focus")))
+            elif t == "audio":
+                audio = pcm16_b64_to_float(m["pcm16"]) if m.get("pcm16") else decode_any(base64.b64decode(m["data"]))
+                spawn(e.voice.handle_audio(client, audio, mode=m.get("mode", "wake"), text_hint=m.get("text_hint", "")))
+            elif t == "text_voice":
+                # Browser-recognised speech without audio (fallback)
+                person = e.people.resolve_typed(getattr(client, "profile", "") or None)
+                spawn(e.voice.handle_text(client, m["text"], person, mode=m.get("mode", "wake"), source="voice"))
+            elif t == "meeting_end":
+                person = e.people.resolve_typed(getattr(client, "profile", "") or None)
+                spawn(e.voice.meeting_end(client, person))
+            elif t == "retry":
+                spawn(_retry(client))
+            elif t == "stop":
+                e.voice.stop_speaking(client.id)
+                e.agent.cancel(client.session_id)
+            elif t == "confirm":
+                e.hub.resolve_confirm(m.get("id"), bool(m.get("approved")))
+            elif t == "speech_done":
+                client.follow_up_until = time.time() + e.settings.follow_up_seconds  # type: ignore[attr-defined]
+            elif t == "location":
+                if m.get("device_key"):
+                    spawn(e.presence.gps_update(m["device_key"], m.get("lat"), m.get("lon"), m.get("accuracy")))
+            elif t == "session":
+                client.session_id = m.get("session") or "main"
+            elif t == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        log.exception("websocket")
+    finally:
+        e.hub.remove(client.id)
+        e.voice.stop_speaking(client.id)
+        send_task.cancel()
+
+
+async def _node_session(websocket: WebSocket, client) -> None:
+    """A remote Edwin node (desktop/laptop agent)."""
+    e = edwin
+
+    async def sender():
+        while True:
+            await websocket.send_text(await client.send_queue.get())
+    st = asyncio.create_task(sender())
+
+    def devices_msg():
+        return json.dumps({"type": "node_devices", "devices": [
+            {"name": d["name"], "lan_host": d["lan_host"], "ble_id": d["ble_id"], "ble_name": d["ble_name"]}
+            for d in e.presence.devices()]})
+    try:
+        while True:
+            m = json.loads(await websocket.receive_text())
+            t = m.get("type")
+            if t == "node_hello":
+                e.nodes.register(client.id, m)
+                await websocket.send_text(devices_msg())
+            elif t == "node_result":
+                e.nodes.resolve(m["id"], m.get("result") or {})
+            elif t == "node_observe":
+                await e.presence.observe(m)
+                await websocket.send_text(devices_msg())
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        log.exception("node websocket")
+    finally:
+        e.nodes.unregister(client.id)
+        e.hub.remove(client.id)
+        st.cancel()
+
+
+async def _retry(client) -> None:
+    """Regenerate the last answer: archive the last user turn and everything after it, then ask again."""
+    e = edwin
+    rows = e.sessions.load_with_ids(client.session_id)
+    idx = None
+    for i in range(len(rows) - 1, -1, -1):
+        c = rows[i]["content"]
+        if rows[i]["role"] == "user" and not (isinstance(c, list) and any(b.get("type") == "tool_result" for b in c)):
+            idx = i
+            break
+    if idx is None:
+        return
+    c = rows[idx]["content"]
+    text = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if b.get("type") == "text")
+    text = __import__("re").sub(r"^\[[^\]]{1,60}\]\s*", "", text)
+    for r in rows[idx:]:
+        e.db.execute("UPDATE messages SET archived=1 WHERE id=?", (r["id"],))
+    person = e.people.resolve_typed(rows[idx].get("speaker") or getattr(client, "profile", "") or None)
+    await e.voice.run_turn(client, text, person, source="text")
+
+
+async def _greet(client) -> None:
+    """Greeting when the HUD opens — once per few hours, J.A.R.V.I.S.-style."""
+    e = edwin
+    last = e.db.kv_get("last_hud_greeting", 0)
+    if time.time() - last < 3 * 3600 or not e.settings.anthropic_api_key:
+        return
+    e.db.kv_set("last_hud_greeting", time.time())
+    from .prompts import greeting_for
+    from .voice.tts import say
+    owner = e.people.owner()
+    h = owner.honorific or e.settings.honorific
+    await say(e, client.id, f"{greeting_for(e.now().hour)}, {h}. All systems online.")

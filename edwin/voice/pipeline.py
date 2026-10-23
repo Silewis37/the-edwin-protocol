@@ -1,0 +1,214 @@
+"""The voice loop: audio in → (speech-to-text ∥ who's speaking) → wake word → instant intents → agent → speech."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import re
+import time
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from ..tools.base import Person
+from .tts import SpeechStream, say
+
+if TYPE_CHECKING:
+    from ..app import Edwin
+    from ..hub import Client
+
+log = logging.getLogger("edwin.voice")
+
+STOP = re.compile(r"^(stop|cancel|never ?mind|that's enough|be quiet|quiet|shut up|hold on|pause)\b", re.I)
+YES = re.compile(r"^(yes|yeah|yep|confirm(ed)?|do it|go ahead|approved?|affirmative|proceed|please do|sure)\b", re.I)
+NO = re.compile(r"^(no|nope|don't|do not|deny|negative|cancel that|abort)\b", re.I)
+ACKS = ["Yes, {h}?", "At your service, {h}.", "{H}?", "I'm listening.", "Go ahead, {h}."]
+
+
+def wake_match(text: str, wake: str) -> tuple[bool, str]:
+    """Is the wake word present? Returns (matched, text with the wake word removed)."""
+    variants = {wake.lower()}
+    if wake.lower() == "edwin":  # common mis-hearings
+        variants |= {"edwyn", "ed win", "erwin", "edwine"}
+    pat = r"\b(?:hey|okay|ok|hi|yo)?[\s,]*(" + "|".join(re.escape(v) for v in variants) + r")\b[\s,.!?]*"
+    m = re.search(pat, text, re.I)
+    if not m:
+        return False, text
+    # Only accept the wake word near the start or end ("Edwin, ..." / "..., Edwin?")
+    if m.start() > 25 and m.end() < len(text) - 2:
+        return False, text
+    cleaned = (text[: m.start()] + " " + text[m.end():]).strip(" ,.!?")
+    return True, cleaned
+
+
+class VoicePipeline:
+    def __init__(self, edwin: "Edwin"):
+        self.edwin = edwin
+        self.streams: dict[str, SpeechStream] = {}   # client_id → active speech
+        self.ambient: list[tuple[float, str, str]] = []  # recent room talk (memory only, opt-in)
+
+    def stop_speaking(self, client_id: str) -> None:
+        st = self.streams.pop(client_id, None)
+        if st:
+            st.cancel()
+
+    async def handle_audio(self, client: "Client", audio: np.ndarray, *, mode: str = "wake",
+                           text_hint: str = "") -> None:
+        """mode: 'wake' (needs the wake word unless in a follow-up window) | 'ptt' (push-to-talk) | 'open'."""
+        e = self.edwin
+        if e.db.kv_get("privacy_mode", False):
+            return
+        t0 = time.time()
+        fallback = None
+        if client.speaker and time.time() - getattr(client, "speaker_ts", 0) < 120:
+            fallback = e.people.resolve_typed(client.speaker)
+        names = [p["name"] for p in e.people.list()]
+
+        async def do_stt() -> str:
+            if text_hint:
+                return text_hint
+            if not e.stt.available:
+                return ""
+            return await asyncio.to_thread(e.stt.transcribe, audio, names)
+
+        async def do_id() -> tuple[Person, dict]:
+            return await asyncio.to_thread(e.people.identify, audio, fallback)
+
+        try:
+            text, (person, info) = await asyncio.gather(do_stt(), do_id())
+        except Exception as ex:
+            log.exception("voice processing")
+            await e.hub.emit({"type": "voice_error", "message": str(ex)}, client_id=client.id)
+            return
+        text = (text or "").strip()
+        if mode == "dictate":
+            await e.hub.emit({"type": "dictation", "text": text, "speaker": person.name}, client_id=client.id)
+            return
+        if mode == "meeting":
+            await self.meeting_line(client, person, text)
+            return
+        await e.hub.emit({"type": "heard", "text": text, "speaker": person.name, "role": person.role,
+                          "score": info.get("score"), "scores": info.get("scores"), "mode": info.get("mode"),
+                          "ms": int((time.time() - t0) * 1000)}, client_id=client.id)
+        if not text:
+            return
+        if person.id is not None:
+            client.speaker = person.name
+            client.speaker_ts = time.time()  # type: ignore[attr-defined]
+        await self.handle_text(client, text, person, mode=mode, source="voice")
+
+    # ── meeting mode ────────────────────────────────────────────────
+    async def meeting_line(self, client: "Client", person: Person, text: str) -> None:
+        if not text:
+            return
+        e = self.edwin
+        path = getattr(client, "meeting_file", None)
+        if path is None:
+            stamp = e.now().strftime("%Y-%m-%d_%H%M")
+            rel = f"meetings/{stamp}-meeting.md"
+            path = e.settings.workspace_path / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"# Meeting transcript — {e.now().strftime('%A %d %B %Y, %H:%M')}\n\n", encoding="utf-8")
+            client.meeting_file = path  # type: ignore[attr-defined]
+            client.meeting_rel = rel  # type: ignore[attr-defined]
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"[{e.now().strftime('%H:%M:%S')}] **{person.name}:** {text}\n\n")
+        await e.hub.emit({"type": "meeting_line", "speaker": person.name, "text": text}, client_id=client.id)
+
+    async def meeting_end(self, client: "Client", person: Person) -> None:
+        rel = getattr(client, "meeting_rel", None)
+        client.meeting_file = None  # type: ignore[attr-defined]
+        client.meeting_rel = None  # type: ignore[attr-defined]
+        if not rel:
+            return
+        await self.run_turn(client, f"Engage the 'meeting summary' protocol for the transcript at {rel}.", person,
+                            source="voice")
+
+    async def handle_text(self, client: "Client", text: str, person: Person, *, mode: str = "open",
+                          source: str = "text") -> None:
+        e = self.edwin
+        s = e.settings
+        follow = time.time() < getattr(client, "follow_up_until", 0)
+        # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
+        bare = wake_match(text, s.wake_word)[1] if source == "voice" else text
+        if e.hub.pending_confirmations and len(bare) < 40:
+            if YES.match(bare):
+                e.hub.resolve_confirm(None, True)
+                return
+            if NO.match(bare):
+                e.hub.resolve_confirm(None, False)
+                return
+        if source == "voice" and STOP.match(bare) and len(bare) < 40 and (
+                client.id in self.streams or e.agent.is_busy(client.session_id)):
+            text, follow = bare, True
+        if source == "voice" and mode == "wake" and not follow:
+            ok, rest = wake_match(text, s.wake_word)
+            if not ok:
+                if s.ambient_context:
+                    self.ambient.append((time.time(), person.name, text))
+                    del self.ambient[:-200]
+                return  # not for Edwin
+            text = rest
+            if not text:
+                h = person.honorific or (s.honorific if person.role == "owner" else person.name)
+                client.follow_up_until = time.time() + s.follow_up_seconds + 4  # type: ignore[attr-defined]
+                await e.hub.emit({"type": "wake", "speaker": person.name}, client_id=client.id)
+                await say(e, client.id, random.choice(ACKS).format(h=h, H=h.capitalize()))
+                return
+        elif source == "voice" and mode == "wake" and follow:
+            _, text = wake_match(text, s.wake_word)
+
+        # ── instant intents (no model call) ─────────────────────────
+        if STOP.match(text) and len(text) < 40:
+            self.stop_speaking(client.id)
+            cancelled = e.agent.cancel(client.session_id)
+            if e.hub.pending_confirmations:
+                e.hub.resolve_confirm(None, False)
+            await e.hub.emit({"type": "stopped"}, client_id=client.id)
+            if cancelled:
+                await say(e, client.id, "Stopped.")
+            return
+        triggers = e.db.kv_get("protocol_triggers", {})
+        low = text.lower().strip(" .!?")
+        if low in triggers:
+            text = f"Engage the '{triggers[low]}' protocol."
+
+        # "Third person in the room": share what was just discussed (RAM only, never stored).
+        if source == "voice" and self.ambient:
+            cutoff = time.time() - s.ambient_minutes * 60
+            recent = [a for a in self.ambient if a[0] >= cutoff]
+            self.ambient.clear()
+            if recent:
+                convo = "\n".join(f"{n}: {t}" for _, n, t in recent)
+                text = f"(Overheard room conversation from the last few minutes, for context:\n{convo}\n)\n\n{text}"
+
+        await self.run_turn(client, text, person, source=source)
+
+    async def run_turn(self, client: "Client", text: str, person: Person, *, source: str = "text",
+                       images: list | None = None, deep: bool = False, focus: str | None = None) -> str:
+        e = self.edwin
+        self.stop_speaking(client.id)
+        if e.agent.is_busy(client.session_id):
+            e.agent.cancel(client.session_id)   # barge-in: the newest request wins
+            await asyncio.sleep(0.05)
+        speak = client.voice_out and (source == "voice" or getattr(client, "speak_typed", False))
+        stream = SpeechStream(e, client.id) if speak else None
+        if stream:
+            self.streams[client.id] = stream
+
+        async def on_text(delta: str) -> None:
+            if stream:
+                await stream.feed(delta)
+
+        try:
+            result = await e.agent.respond(client.session_id, text, person, client_id=client.id, images=images,
+                                           deep=deep, source=source, on_text=on_text if stream else None,
+                                           focus=focus)
+        except asyncio.CancelledError:
+            if stream:
+                stream.cancel()
+            return ""
+        if stream:
+            await stream.flush()
+            client.follow_up_until = time.time() + e.settings.follow_up_seconds + 2  # type: ignore[attr-defined]
+        return result

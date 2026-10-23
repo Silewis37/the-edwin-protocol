@@ -1,0 +1,26 @@
+# docker compose up -d         → Edwin on http://localhost:8750
+# docker compose --profile https up -d   → also Caddy with automatic HTTPS (set EDWIN_DOMAIN in .env)
+services:
+  edwin:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - EDWIN_DATA_DIR=/data
+      - EDWIN_HOST=0.0.0.0
+    volumes:
+      - ./data:/data
+    ports:
+      - "8750:8750"
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      - EDWIN_DOMAIN=${EDWIN_DOMAIN:-edwin.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:

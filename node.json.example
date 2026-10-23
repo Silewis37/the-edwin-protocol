@@ -1,0 +1,12 @@
+{
+  "name": "laptop",
+  "vpn": [
+    { "name": "home", "type": "wireguard", "config": "C:/VPN/home.conf" },
+    { "name": "proton-us-ny", "type": "wireguard", "config": "C:/VPN/proton-US-NY-12.conf", "group": "proton" },
+    { "name": "proton-switzerland", "type": "wireguard", "config": "C:/VPN/proton-CH-3.conf", "group": "proton" },
+    { "name": "mac-home", "type": "wireguard", "tunnel": "home" },
+    { "name": "linux-office", "type": "networkmanager", "connection": "Office VPN" },
+    { "name": "other-app", "type": "custom", "up": "some-vpn-cli connect", "down": "some-vpn-cli disconnect",
+      "status": "some-vpn-cli status", "connected_if": "Connected" }
+  ]
+}

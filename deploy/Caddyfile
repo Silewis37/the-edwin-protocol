@@ -1,0 +1,5 @@
+# Automatic HTTPS for Edwin (needed for microphones in the browser on other devices).
+{$EDWIN_DOMAIN} {
+	encode gzip
+	reverse_proxy edwin:8750
+}

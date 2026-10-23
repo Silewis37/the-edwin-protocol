@@ -1,0 +1,321 @@
+"""Settings.
+
+Precedence (lowest → highest): built-in defaults → data/settings.json (edited from
+the HUD) → environment variables / .env file.  Secrets (API keys) are never sent to
+the browser; the HUD only sees whether they are set.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import threading
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k, v = k.strip(), v.strip().strip('"').strip("'")
+        os.environ.setdefault(k, v)
+
+
+SECRET_FIELDS = {
+    "anthropic_api_key", "elevenlabs_api_key", "openai_api_key", "homeassistant_token",
+    "smtp_password", "auth_token", "google_client_secret", "quickbooks_client_secret",
+    "telegram_bot_token", "discord_webhook_url", "slack_webhook_url", "todoist_token", "github_token",
+    "alphavantage_key", "api_keys", "rapidapi_key", "discord_bot_token",
+}
+
+
+@dataclass
+class Settings:
+    # ── Identity ────────────────────────────────────────────────────
+    assistant_name: str = "Edwin"
+    owner_name: str = ""
+    honorific: str = "sir"            # how Edwin addresses the owner ("sir", "ma'am", a name…)
+    personality: str = "jarvis"       # jarvis | concise | warm
+
+    # ── Claude ──────────────────────────────────────────────────────
+    anthropic_api_key: str = ""
+    model: str = "claude-sonnet-5-5"          # everyday: fast + smart
+    deep_model: str = "claude-opus-5-5"       # "deep mode" / hard problems
+    fast_model: str = "claude-haiku-5-5"      # summaries, classification, background chores
+    effort: str = "medium"                    # low | medium | high | xhigh | max
+    max_tokens: int = 16000
+    daily_budget_usd: float = 5.0             # "power level" warning threshold
+    web_search: bool = True
+    web_search_max_uses: int = 8
+
+    # ── Server ──────────────────────────────────────────────────────
+    host: str = "127.0.0.1"
+    port: int = 8750
+    auth_token: str = ""                      # required for every client; generated on first run
+    data_dir: str = ""
+
+    # ── Location (weather, search localisation, geofence home point) ─
+    city: str = ""
+    region: str = ""
+    country: str = "US"
+    timezone: str = ""
+    home_lat: float = 0.0
+    home_lon: float = 0.0
+    units: str = "imperial"                   # imperial | metric
+
+    # ── Voice out ───────────────────────────────────────────────────
+    tts_provider: str = "edge"                # edge | browser | elevenlabs | openai | none
+    tts_voice: str = "en-GB-RyanNeural"       # edge voice; a crisp British butler by default
+    tts_rate: str = "+6%"
+    tts_pitch: str = "-2Hz"
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = ""
+    openai_api_key: str = ""
+    openai_tts_voice: str = "onyx"
+
+    # ── Voice in ────────────────────────────────────────────────────
+    stt_provider: str = "whisper"             # whisper (on this machine) | browser
+    whisper_model: str = "base.en"            # tiny.en | base.en | small.en | medium.en | large-v3
+    whisper_device: str = "auto"              # auto | cpu | cuda
+    wake_word: str = "edwin"
+    follow_up_seconds: float = 8.0            # after Edwin speaks, reply without the wake word
+    ambient_context: bool = False             # "third person in the room": keep ~3 min of room talk in RAM only
+    ambient_minutes: float = 3.0
+    custom_instructions: str = ""             # always-on instructions (like ChatGPT custom instructions)
+    follow_up_suggestions: bool = True        # suggested follow-up questions under answers
+    personas: list = field(default_factory=lambda: [
+        {"name": "Tutor", "instructions": "Act as a patient tutor. Teach step by step, check understanding with a short "
+         "question before moving on, and never just hand over answers to homework-style problems."},
+        {"name": "Fun mode", "instructions": "Be playful, cheeky and irreverent (still kind and accurate). More jokes, "
+         "bolder opinions, shorter answers."},
+        {"name": "Analyst", "instructions": "Be rigorous: state assumptions, quantify, show the numbers, give a confidence "
+         "level, and end with a clear recommendation."},
+        {"name": "Editor", "instructions": "Act as a sharp editor. Tighten, clarify, fix grammar; show the revised text "
+         "first, then a short list of what changed and why."},
+        {"name": "Coach", "instructions": "Act as an encouraging but honest coach: ask what outcome they want, suggest "
+         "small concrete next steps, and hold them to commitments they mention."},
+    ])
+    daily_journal: bool = False               # write journal/YYYY-MM-DD.md every evening
+    journal_time: str = "21:30"
+
+    # ── Who's speaking ──────────────────────────────────────────────
+    speaker_id: bool = True
+    speaker_threshold: float = 0.50           # cosine similarity needed to recognise someone
+    speaker_adapt: bool = True                # slowly refine voiceprints from confident matches
+    guests_can_use_tools: bool = False
+
+    # ── Powers ──────────────────────────────────────────────────────
+    autonomy: str = "ask"                     # ask: confirm risky actions | auto: just do it
+    enable_browser: bool = True
+    browser_headless: bool = True
+    enable_python: bool = True
+    enable_shell: bool = False                # off by default — turn on deliberately
+    workspace_dir: str = ""
+
+    # ── Integrations ────────────────────────────────────────────────
+    homeassistant_url: str = ""
+    homeassistant_token: str = ""
+    ntfy_topic: str = ""                      # free phone push notifications via ntfy.sh
+    ntfy_server: str = "https://ntfy.sh"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    mcp_servers: list = field(default_factory=list)   # [{"name":..,"command":..,"args":[..],"env":{}}]
+    public_base_url: str = ""                 # e.g. https://edwin.example.com (for OAuth redirects on a server)
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    quickbooks_client_id: str = ""
+    quickbooks_client_secret: str = ""
+    quickbooks_environment: str = "production"   # production | sandbox
+    quickbooks_allow_create: bool = False        # allow creating invoices/estimates (always confirmed)
+    integrations: dict = field(default_factory=dict)  # {"sports": true, ...} — toggled from HUD / CLI / voice
+    telegram_bot_token: str = ""
+    telegram_allowed_chats: str = ""          # comma-separated chat IDs allowed to talk to Edwin
+    discord_webhook_url: str = ""
+    discord_bot_token: str = ""
+    discord_triggers: list = field(default_factory=lambda: ["edwin -", "edwin ~", "edwin-", "edwin~", "edwin,", "edwin:"])
+    discord_reply_prefix: str = ""            # e.g. "Edwin ~ " to start every reply
+    discord_channels: list = field(default_factory=list)   # channel IDs Edwin listens in (empty = every channel he can see)
+    discord_users: dict = field(default_factory=dict)      # {"<discord user id>": "<person name in Edwin>"}
+    discord_guest_hourly_limit: int = 15      # messages per hour for people not mapped to a person (protects API spend)
+    discord_dms: bool = True                  # also answer direct messages
+    plugin_settings: dict = field(default_factory=dict)  # settings declared by plugins' INTEGRATION fields
+    update_source: str = ""                   # git (auto) | URL of a .zip with a newer Edwin
+    plugins_allow_create: bool = False        # let Edwin write new plugins himself (owner approves the code)
+    slack_webhook_url: str = ""
+    todoist_token: str = ""
+    github_token: str = ""
+    alphavantage_key: str = ""
+    news_feeds: list = field(default_factory=list)  # extra RSS feed URLs
+    sports_teams: list = field(default_factory=list)  # favourite teams, e.g. ["Carolina Panthers"]
+    stock_watchlist: list = field(default_factory=list)
+    api_keys: dict = field(default_factory=dict)        # {"api.nasa.gov": {"param": "api_key", "value": "..."}}
+    api_categories_off: list = field(default_factory=list)  # public-API catalog categories switched off
+    rapidapi_key: str = ""
+    rapidapi_hosts: list = field(default_factory=list)  # approved hosts, e.g. ["api-football-v1.p.rapidapi.com"]
+    rapidapi_daily_cap: int = 50
+    vpn_min_role: str = "owner"               # who may switch VPNs: owner | member
+    node_name: str = ""                       # name of this computer when Edwin runs locally (e.g. "desktop")
+
+    # ── Presence ────────────────────────────────────────────────────
+    presence_lan_scan: bool = True
+    presence_ble_scan: bool = False           # needs Bluetooth on the machine running Edwin/sensor
+    presence_interval: int = 20               # seconds between scans
+    away_after_minutes: int = 10              # how long unseen before "left home"
+
+    # ───────────────────────────────────────────────────────────────
+    @property
+    def data_path(self) -> Path:
+        p = Path(self.data_dir).expanduser() if self.data_dir else ROOT / "data"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def workspace_path(self) -> Path:
+        p = Path(self.workspace_dir).expanduser() if self.workspace_dir else self.data_path / "workspace"
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    @property
+    def settings_file(self) -> Path:
+        return self.data_path / "settings.json"
+
+    def public_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        for k in SECRET_FIELDS:
+            d[k] = bool(d.get(k))
+        ps = d.pop("plugin_settings", {}) or {}
+        for k, v in ps.items():
+            if k not in d:
+                d[k] = bool(v) if is_secret_key(k) else v
+        return d
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """Built-in setting or a plugin's setting."""
+        if hasattr(self, key) and key in {f.name for f in fields(self)}:
+            return getattr(self, key)
+        return (self.plugin_settings or {}).get(key, default)
+
+
+def is_secret_key(k: str) -> bool:
+    return any(w in k.lower() for w in ("key", "token", "secret", "password"))
+
+
+_lock = threading.Lock()
+_settings: Settings | None = None
+_env_overrides: set[str] = set()
+
+
+def _coerce(value: str, typ: Any) -> Any:
+    t = typ if isinstance(typ, type) else type(typ)
+    if t is bool or typ == "bool":
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    if t is int or typ == "int":
+        return int(value)
+    if t is float or typ == "float":
+        return float(value)
+    if t is list or typ == "list":
+        return json.loads(value)
+    return value
+
+
+def load_settings() -> Settings:
+    global _settings
+    with _lock:
+        _load_dotenv(ROOT / ".env")
+        _load_dotenv(Path.cwd() / ".env")
+        s = Settings()
+        # data_dir may come from env before we read the file
+        if os.environ.get("EDWIN_DATA_DIR"):
+            s.data_dir = os.environ["EDWIN_DATA_DIR"]
+        sf = s.settings_file
+        if sf.exists():
+            try:
+                saved = json.loads(sf.read_text(encoding="utf-8"))
+                for f in fields(s):
+                    if f.name in saved:
+                        setattr(s, f.name, saved[f.name])
+            except Exception:
+                pass
+        _env_overrides.clear()
+        for f in fields(s):
+            env_key = "EDWIN_" + f.name.upper()
+            raw = os.environ.get(env_key)
+            if f.name == "anthropic_api_key" and not raw:
+                raw = os.environ.get("ANTHROPIC_API_KEY")
+            if raw is not None and raw != "":
+                try:
+                    setattr(s, f.name, _coerce(raw, type(getattr(s, f.name))))
+                    _env_overrides.add(f.name)
+                except Exception:
+                    pass
+        if not s.auth_token:
+            tok_file = s.data_path / "auth_token"
+            if tok_file.exists():
+                s.auth_token = tok_file.read_text().strip()
+            else:
+                s.auth_token = secrets.token_urlsafe(24)
+                tok_file.write_text(s.auth_token)
+                try:
+                    os.chmod(tok_file, 0o600)
+                except Exception:
+                    pass
+        _settings = s
+        return s
+
+
+def get_settings() -> Settings:
+    return _settings or load_settings()
+
+
+def update_settings(changes: dict[str, Any]) -> Settings:
+    """Apply changes from the HUD and persist them to data/settings.json."""
+    s = get_settings()
+    valid = {f.name: f for f in fields(s)}
+    with _lock:
+        sf = s.settings_file
+        saved = {}
+        if sf.exists():
+            try:
+                saved = json.loads(sf.read_text(encoding="utf-8"))
+            except Exception:
+                saved = {}
+        for k, v in changes.items():
+            if k not in valid:
+                # unknown keys belong to plugins
+                if isinstance(k, str) and k.replace("_", "").isalnum() and not (is_secret_key(k) and v in (True, None, "")):
+                    s.plugin_settings = {**(s.plugin_settings or {}), k: v}
+                    saved["plugin_settings"] = s.plugin_settings
+                continue
+            if k in ("data_dir", "auth_token"):
+                continue
+            if k in SECRET_FIELDS and (v is True or v is None):
+                continue  # HUD echoes booleans for secrets; ignore
+            cur = getattr(s, k)
+            try:
+                if isinstance(cur, bool):
+                    v = bool(v) if not isinstance(v, str) else _coerce(v, bool)
+                elif isinstance(cur, int) and not isinstance(cur, bool):
+                    v = int(v)
+                elif isinstance(cur, float):
+                    v = float(v)
+            except Exception:
+                continue
+            setattr(s, k, v)
+            saved[k] = v
+        sf.write_text(json.dumps(saved, indent=2), encoding="utf-8")
+        try:
+            os.chmod(sf, 0o600)
+        except Exception:
+            pass
+    return s

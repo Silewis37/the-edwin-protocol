@@ -1,0 +1,31 @@
+## Gmail, Google Calendar & Google Sheets — setup guide
+
+**What it does:**
+- **Gmail:** search, read and summarise mail; find important unread messages; draft replies to your Drafts folder; **send only after you approve**; archive, star, mark read (asks first); move to Trash (always asks).
+- **Calendar:** today/this week, search events, find free time, create/move/rename events and invite people (asks first; deleting always asks).
+- **Sheets:** read any range, list tabs, append rows (asks first) — great for business logs.
+
+**Cost:** free. You create your own private Google Cloud app, so your data goes only between Google and your Edwin.
+
+**Setup (10 minutes)**
+1. Go to **console.cloud.google.com** and sign in with the Google account Edwin should use (personal Gmail or Google Workspace).
+2. Project picker (top bar) → **New project** → name "Edwin" → **Create**, then make sure it's selected.
+3. ☰ menu → **APIs & Services → Library** → search and **Enable** each: **Gmail API**, **Google Calendar API**, **Google Sheets API**.
+4. ☰ → **Google Auth Platform** (in older consoles: *OAuth consent screen*) → **Get started**:
+   - App name: Edwin; User support email: yours → Next
+   - **Audience: External** (Workspace users may pick *Internal*, which skips the test-user and 7-day steps) → Next
+   - Contact email: yours → agree → **Create**
+   - **Audience → Test users → + Add users** → your Gmail address → Save
+5. **Clients → + Create client** (older: *Credentials → Create credentials → OAuth client ID*):
+   - Application type **Web application**, name "Edwin"
+   - **Authorized redirect URIs → + Add URI** → `http://localhost:8750/api/oauth/google/callback`
+   - If Edwin runs on a server, also add `https://YOUR-EDWIN-ADDRESS/api/oauth/google/callback` and set that address as **Public URL** in Edwin's Settings → General
+   - **Create** → copy the **Client ID** and **Client secret**
+6. Edwin → Settings → **Integrations** → *Gmail, Calendar & Sheets* → **Setup & settings** → paste both → **Save** → **Connect Google**.
+7. Google warns **"Google hasn't verified this app"** — expected for your own private app. Click **Advanced → Go to Edwin (unsafe)** → tick all permissions → **Continue**. You'll see "Google connected".
+
+**Avoid weekly reconnects:** apps in *Testing* lose access after 7 days. In Google Auth Platform → **Audience** → **Publish app** → confirm. You don't need Google's verification for personal use. (If publishing isn't allowed for your account, stay in Testing and press **Reconnect** weekly.)
+
+**Test it:** "Anything important in my inbox?" · "Summarise unread mail from today" · "Draft a reply to Mike saying Thursday works" · "What's on tomorrow?" · "Find an hour free on Friday afternoon" · "Book lunch with Sam Friday at noon" · "Read the totals column from <sheet link>" · "Add today's sales of 1,240 to my sales sheet"
+
+**Troubleshooting:** *access blocked / 403* → add yourself as a test user (step 4) and make sure all three APIs are enabled (step 3). *redirect_uri_mismatch* → the URI in step 5 must match exactly (including `http` vs `https` and port 8750). To revoke: myaccount.google.com → Security → Third-party access → Edwin → Remove.

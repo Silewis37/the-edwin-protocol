@@ -1,0 +1,321 @@
+"""Edwin: wires every subsystem together."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import platform
+import re
+import shutil
+import sys
+import time
+from datetime import datetime
+from html import unescape
+from zoneinfo import ZoneInfo
+
+import httpx
+
+from . import __version__, integrations, protocols
+from .agent import Agent
+from .browser import Browser
+from .config import Settings, get_settings
+from .db import DB
+from .hub import Hub
+from .mcp_client import MCPManager
+from .nodes import NodeManager
+from .oauth import OAuth
+from .people import People
+from .plugins import PluginManager
+from .presence import PresenceEngine
+from .scheduler import Alerts, Scheduler
+from .sessions import Sessions
+from .telegram_bot import TelegramBot
+from .discord_bot import DiscordBot
+from .tools import Registry
+from .tools.base import Person
+from .tools.tracker import latest_metrics
+from .voice.pipeline import VoicePipeline
+from .voice.stt import STT
+from .voice.tts import TTS, SpeechStream
+
+log = logging.getLogger("edwin")
+
+
+class Edwin:
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings or get_settings()
+        self.started = time.time()
+        self.db = DB(self.settings.data_path / "edwin.db")
+        self.hub = Hub()
+        self.http = httpx.AsyncClient(timeout=30, follow_redirects=True,
+                                      headers={"User-Agent": f"Edwin/{__version__} (personal assistant)"})
+        self.sessions = Sessions(self.db)
+        self.people = People(self)
+        self.oauth = OAuth(self)
+        self.alerts = Alerts(self)
+        self.scheduler = Scheduler(self)
+        self.presence = PresenceEngine(self)
+        self.browser = Browser(self)
+        self.stt = STT(self.settings)
+        self.tts = TTS(self)
+        self.voice = VoicePipeline(self)
+        self.nodes = NodeManager(self)
+        self.tools = Registry(self)
+        self.plugins = PluginManager(self)
+        self.plugins.load_all()
+        self.agent = Agent(self)
+        self.mcp = MCPManager(self)
+        self.telegram = TelegramBot(self)
+        self.discord = DiscordBot(self)
+        protocols.install_builtins(self.db)
+
+    # ── lifecycle ───────────────────────────────────────────────────
+    async def start(self) -> None:
+        self.scheduler.start()
+        self.presence.start()
+        self.telegram.start()
+        self.discord.start()
+        asyncio.create_task(self.mcp.start())
+        if self.settings.stt_provider == "whisper":
+            asyncio.create_task(asyncio.to_thread(self.stt.warm))
+        if self.settings.speaker_id:
+            asyncio.create_task(asyncio.to_thread(self.people.engine.ready))
+        self.ensure_journal_job()
+        self.db.log("startup", {"version": __version__})
+        log.info("Edwin %s online.", __version__)
+
+    async def stop(self) -> None:
+        await self.browser.close()
+        await self.mcp.close()
+        await self.http.aclose()
+
+    def ensure_journal_job(self) -> None:
+        row = self.db.one("SELECT id FROM jobs WHERE kind='protocol' AND title='journal protocol' AND enabled=1")
+        if self.settings.daily_journal and not row:
+            from .scheduler import next_run
+            spec = {"name": "journal", "daily": self.settings.journal_time or "21:30"}
+            self.scheduler.add("protocol", "journal protocol", spec, next_run(spec, time.time(), self.tz), "settings")
+        elif not self.settings.daily_journal and row:
+            self.scheduler.cancel(row["id"])
+
+    def plugin_setting(self, key: str, default=None):
+        return self.settings.get(key, default)
+
+    def on_settings_changed(self) -> None:
+        self.ensure_journal_job()
+        self.stt.settings = self.settings
+        self.hub.broadcast_nowait({"type": "settings"})
+
+    # ── time & place ────────────────────────────────────────────────
+    @property
+    def tz(self):
+        if self.settings.timezone:
+            try:
+                return ZoneInfo(self.settings.timezone)
+            except Exception:
+                pass
+        return datetime.now().astimezone().tzinfo
+
+    def now(self) -> datetime:
+        return datetime.now(self.tz)
+
+    def public_url(self) -> str:
+        if self.settings.public_base_url:
+            return self.settings.public_base_url.rstrip("/")
+        host = self.settings.host if self.settings.host not in ("0.0.0.0", "::") else "localhost"
+        return f"http://{host}:{self.settings.port}"
+
+    async def geocode(self, name: str) -> tuple[float, float, str]:
+        cache = self.db.kv_get("geocache", {})
+        key = name.lower().strip()
+        if key in cache:
+            return tuple(cache[key])  # type: ignore[return-value]
+        r = await self.http.get("https://geocoding-api.open-meteo.com/v1/search",
+                                params={"name": name.split(",")[0].strip(), "count": 5, "language": "en"})
+        res = r.json().get("results") or []
+        if not res:
+            r = await self.http.get("https://nominatim.openstreetmap.org/search",
+                                    params={"q": name, "format": "jsonv2", "limit": 1})
+            j = r.json()
+            if not j:
+                raise ValueError(f"Couldn't find a place called {name}")
+            out = (float(j[0]["lat"]), float(j[0]["lon"]), j[0]["display_name"].split(",")[0])
+        else:
+            parts = [p.strip().lower() for p in name.split(",")[1:]]
+            best = res[0]
+            for c in res:
+                hay = f"{c.get('admin1', '')} {c.get('country_code', '')} {c.get('country', '')}".lower()
+                if parts and all(p in hay for p in parts):
+                    best = c
+                    break
+            out = (best["latitude"], best["longitude"],
+                   ", ".join(x for x in (best["name"], best.get("admin1", ""), best.get("country_code", "")) if x))
+        cache[key] = list(out)
+        self.db.kv_set("geocache", cache)
+        return out
+
+    async def home_coords(self) -> tuple[float, float, str]:
+        s = self.settings
+        if s.home_lat or s.home_lon:
+            return s.home_lat, s.home_lon, s.city or "home"
+        if s.city:
+            return await self.geocode(", ".join(x for x in (s.city, s.region, s.country) if x))
+        raise ValueError("Home location isn't set — add your city in Settings → General.")
+
+    @staticmethod
+    def html_to_text(html: str) -> str:
+        t = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", html)
+        t = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h\d>", "\n", t)
+        t = re.sub(r"<[^>]+>", " ", t)
+        t = unescape(t)
+        t = re.sub(r"[ \t]+", " ", t)
+        return re.sub(r"\n\s*\n+", "\n\n", t).strip()
+
+    # ── talking to the user outside a conversation ─────────────────
+    def primary_client(self):
+        huds = [c for c in self.hub.clients.values() if c.kind == "hud" and c.voice_out]
+        if not huds:
+            return None
+        return max(huds, key=lambda c: getattr(c, "last_active", c.connected))
+
+    def voice_speaker_for(self, session_id: str):
+        c = self.primary_client()
+        if not c:
+            return None
+        stream = SpeechStream(self, c.id)
+        self.voice.streams[c.id] = stream
+
+        async def on_text(delta: str):
+            await stream.feed(delta)
+        on_text.stream = stream  # type: ignore[attr-defined]
+        return on_text
+
+    async def system_turn(self, prompt: str, person: Person, session_id: str = "main", speak: bool = True) -> str:
+        """An internal event (presence, schedule) that Edwin should respond to (out loud when someone's there)."""
+        cb = self.voice_speaker_for(session_id) if speak else None
+        out = await self.agent.respond(session_id, prompt, person, source="event", internal=True, on_text=cb)
+        if cb is not None:
+            await cb.stream.flush()  # type: ignore[attr-defined]
+        if speak and not self.primary_client():
+            await self.notify(self.settings.assistant_name, out.split("\n---")[0][:500], speak=False)
+        return out
+
+    async def notify(self, title: str, body: str, priority: str = "normal", push: bool = True,
+                     speak: bool = False) -> list[str]:
+        sent = ["hud"]
+        focus = self.db.kv_get("focus_until", 0)
+        held = focus and time.time() < focus and priority not in ("high", "urgent")
+        await self.hub.emit({"type": "notification", "title": title, "body": body, "priority": priority,
+                             "held": bool(held)})
+        self.db.log("notification", {"title": title, "body": body})
+        if speak and not held and self.primary_client():
+            from .voice.tts import say
+            await say(self, self.primary_client().id, body)
+            sent.append("voice")
+        if push and not held:
+            s = self.settings
+            if integrations.BY_ID["ntfy"].enabled(s):
+                try:
+                    prio = {"low": "2", "normal": "3", "high": "4", "urgent": "5"}.get(priority, "3")
+                    await self.http.post(f"{s.ntfy_server.rstrip('/')}/{s.ntfy_topic}", content=body.encode(),
+                                         headers={"Title": title.encode("ascii", "ignore").decode(), "Priority": prio})
+                    sent.append("phone")
+                except Exception:
+                    pass
+            if integrations.BY_ID["telegram"].enabled(s) and priority in ("high", "urgent") and self.telegram.allowed():
+                try:
+                    await self.telegram.send(sorted(self.telegram.allowed())[0], f"{title}: {body}")
+                    sent.append("telegram")
+                except Exception:
+                    pass
+        return sent
+
+    async def inbox_add(self, title: str, result: str, session: str | None) -> None:
+        box = self.db.kv_get("inbox", [])
+        box.append({"title": title, "result": (result or "")[:3000], "ts": time.time(), "seen": False})
+        self.db.kv_set("inbox", box[-20:])
+
+    # ── context for every turn ──────────────────────────────────────
+    def dynamic_context(self, person: Person, session_id: str) -> str:
+        from . import prompts
+        mem = []
+        if person.role != "guest":
+            mem = self.db.query("SELECT content FROM memories WHERE person_id IS ? OR person_id IS NULL "
+                                "ORDER BY id DESC LIMIT 60", (person.id,))
+        extra = []
+        box = self.db.kv_get("inbox", [])
+        unseen = [b for b in box if not b["seen"]]
+        if unseen:
+            extra.append("# Background results not yet reported to the user\n" + "\n".join(
+                f"- {b['title']}: {b['result'][:800]}" for b in unseen[-5:]))
+            for b in box:
+                b["seen"] = True
+            self.db.kv_set("inbox", box)
+        meta = self.sessions.meta(session_id)
+        if meta.get("persona"):
+            pz = next((p for p in self.settings.personas or [] if p["name"].lower() == meta["persona"].lower()), None)
+            if pz:
+                extra.append(f"# Active persona: {pz['name']}\n{pz['instructions']}")
+        if meta.get("instructions"):
+            extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
+        if session_id.startswith("tmp-"):
+            extra.append("TEMPORARY CHAT: don't save memories from this conversation and don't reference it later.")
+        if self.db.kv_get("privacy_mode", False):
+            extra.append("PRIVACY LOCKDOWN is active: owner-only, microphones muted.")
+        if person.role == "guest":
+            extra.append("The speaker is a guest: be polite and helpful with general questions; do not reveal "
+                         "private information (calendar, email, finances, memories, presence, people).")
+        presence = self.presence.summary() if person.role != "guest" else []
+        trackers = latest_metrics(self.db)[:12] if person.role != "guest" else []
+        jobs = self.scheduler.upcoming(6) if person.role != "guest" else []
+        return prompts.build_dynamic_context(
+            settings=self.settings, now=self.now(), person=person,
+            people=self.people.list() if person.role != "guest" else [],
+            memories=list(reversed(mem)), protocols=protocols.list_protocols(self.db), trackers=trackers,
+            presence=presence, jobs=jobs, session_summary=self.sessions.summary(session_id), extra="\n".join(extra))
+
+    # ── status ──────────────────────────────────────────────────────
+    def usage_today(self) -> dict:
+        start = self.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        r = self.db.one("SELECT COALESCE(SUM(cost),0) c, COALESCE(SUM(input+output),0) t FROM usage WHERE ts>=?", (start,))
+        budget = self.settings.daily_budget_usd or 0
+        return {"cost_today": round(r["c"], 4), "tokens_today": r["t"], "budget": budget,
+                "power": max(0.0, 1 - (r["c"] / budget)) if budget else 1.0}
+
+    async def diagnostics(self) -> dict:
+        import psutil
+        s = self.settings
+        disk = shutil.disk_usage(str(s.data_path))
+        api_ok = "no key"
+        if s.anthropic_api_key:
+            try:
+                await self.agent.client.models.list(limit=1)
+                api_ok = "ok"
+            except Exception as ex:
+                api_ok = f"error: {type(ex).__name__}"
+        return {
+            "version": __version__, "uptime_min": round((time.time() - self.started) / 60, 1),
+            "host": {"os": f"{platform.system()} {platform.release()}", "python": sys.version.split()[0],
+                     "cpu_percent": psutil.cpu_percent(interval=0.3), "memory_percent": psutil.virtual_memory().percent,
+                     "disk_free_gb": round(disk.free / 1e9, 1)},
+            "model": {"api": api_ok, "model": s.model, "deep_model": s.deep_model, "effort": s.effort},
+            "voice": {"stt": "whisper " + s.whisper_model if self.stt.available else (self.stt.error or "browser"),
+                      "tts": s.tts_provider + (f" ({self.tts.error})" if self.tts.error else ""),
+                      "speaker_id": self.people.engine.backend + (f" ({self.people.engine.error})" if self.people.engine.error else ""),
+                      "enrolled_voices": len(self.people.voice_enrolled())},
+            "browser": "ready" if self.browser.page else ("available" if self.browser.available else self.browser.error),
+            "integrations": {i["id"]: ("on" if i["enabled"] else ("needs setup" if i["switched_on"] else "off"))
+                             for i in integrations.status(s)},
+            "google": "connected" if self.oauth.connected("google") else "not connected",
+            "quickbooks": "connected" if self.oauth.connected("quickbooks") else "not connected",
+            "telegram": self.telegram.status, "discord_bot": self.discord.status, "mcp": self.mcp.status,
+            "presence": {"devices": len(self.presence.devices()), "lan_scan": s.presence_lan_scan,
+                         "ble_scan": s.presence_ble_scan and self.presence.ble.available,
+                         "ble_error": self.presence.ble.error},
+            "scheduler": {"active_jobs": self.db.one("SELECT COUNT(*) n FROM jobs WHERE enabled=1")["n"]},
+            "clients_connected": len(self.hub.clients),
+            "computers": self.nodes.list(),
+            "spend": self.usage_today(),
+            "tools_active": len(self.tools.active()),
+            "plugins": {p["id"]: p["status"] + (f" ({p['error']})" if p.get("error") else "") for p in self.plugins.list()},
+        }

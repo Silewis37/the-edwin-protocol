@@ -1,0 +1,554 @@
+# Installing Edwin — the complete guide
+
+This guide assumes you've never installed a programming language before. Follow it top to bottom the first time. Every later section (phones, Google, QuickBooks, VPN, servers) is optional and can be done whenever you like.
+
+**Time needed:** about 15 minutes for the basic install, plus 5–10 minutes for each extra you add.
+
+---
+
+## Contents
+
+1. [What you need](#1-what-you-need)
+2. [Get your Claude API key](#2-get-your-claude-api-key)
+3. [Install on Windows](#3-install-on-windows)
+4. [Install on a Mac](#4-install-on-a-mac)
+5. [Install on Linux](#5-install-on-linux)
+6. [First run: meet Edwin](#6-first-run-meet-edwin)
+7. [Teach Edwin your voice (and your family's)](#7-teach-edwin-your-voice)
+8. [Phones: presence, distance and "welcome home"](#8-phones-presence-distance-and-welcome-home)
+9. [VPN control: Proton VPN on the desktop, WireGuard on the laptop](#9-vpn-control)
+10. [Gmail, Google Calendar and Google Sheets](#10-gmail-google-calendar-and-google-sheets)
+11. [QuickBooks Online](#11-quickbooks-online)
+12. [Talk to Edwin from anywhere: Telegram and phone alerts](#12-talk-to-edwin-from-anywhere)
+13. [Smart home: Home Assistant](#13-smart-home-home-assistant)
+14. [Running Edwin on a server](#14-running-edwin-on-a-server)
+15. [HTTPS: why the microphone needs it, and three free ways to get it](#15-https)
+16. [Edwin nodes: your other computers](#16-edwin-nodes)
+17. [Updating, plugins, backing up, uninstalling](#17-updating-backing-up-uninstalling)
+18. [Troubleshooting](#18-troubleshooting)
+19. [What it costs](#19-what-it-costs)
+20. [Security notes](#20-security-notes)
+
+---
+
+## 1. What you need
+
+| | Needed? | Notes |
+|---|---|---|
+| A computer running Windows 10/11, macOS 12+, or Linux | Yes | 8 GB RAM is plenty. Any computer from the last ~6 years works. |
+| An internet connection | Yes | Edwin's thinking happens in Claude, in the cloud. |
+| An Anthropic API key | Yes | Section 2. Pay-as-you-go, typically a few dollars a month. |
+| A microphone and speakers | For voice | A laptop's built-in mic works. A USB conference mic or headset is better in a noisy room. |
+| Chrome, Edge, or Safari | Yes | The HUD (Edwin's screen) runs in your browser, or in its own app window. |
+| Python | **No — the installer gets it for you** | If you already have Python 3.10 or newer, the installer uses it. |
+
+> **Your claude.ai subscription (Pro/Max) can't power Edwin.** Anthropic's rules only allow subscriptions inside Anthropic's own apps. Standalone programs like Edwin use an API key, which is billed separately by usage. Edwin shows your daily spend as its "Power" meter so there are no surprises.
+
+---
+
+## 2. Get your Claude API key
+
+1. Go to **platform.claude.com** and sign in (or sign up — it's a separate account from claude.ai, but you can use the same email).
+2. Open **Billing** → add a payment method → buy a small amount of credit to start ($10 lasts most people a long time). Optional but smart: set a **monthly spend limit** on the same page.
+3. Open **API keys** → **Create key** → name it "Edwin" → **copy the key**. It starts with `sk-ant-`. You'll only see it once, so paste it somewhere safe for a minute.
+4. Keep it private: anyone with this key can spend your credit. Edwin stores it only on your computer.
+
+---
+
+## 3. Install on Windows
+
+1. Download Edwin and unzip it somewhere permanent, e.g. `C:\Edwin` or `Documents\New Edwin`.
+   *Don't run it from inside the zip file — right-click the zip → **Extract All** first.*
+2. Open the folder and **double-click `Install-Edwin.bat`**.
+3. Windows may show **"Windows protected your PC"** (SmartScreen). This appears for any script that isn't from a big publisher. Click **More info → Run anyway**.
+4. Choose your install type:
+   - **1 Desktop** — Edwin lives on this PC. Choose this for your main computer.
+   - **2 Server** — always-on Edwin that other devices connect to (see section 14).
+   - **3 Node** — this PC lets a *remote* Edwin control its VPN and scan for your phones (section 16).
+5. The installer now:
+   - installs **Python 3.12** if you don't have it (using Windows' built-in `winget`, or python.org's installer),
+   - creates a private Python environment in the `.venv` folder (nothing is installed system-wide),
+   - installs Edwin's libraries, the voice engines, and the Chromium browser engine Edwin uses to browse,
+   - asks for your **API key** (paste it — the screen won't show it as you paste; that's normal), your name, how Edwin should address you, and your city.
+6. It creates an **Edwin** shortcut on your desktop and in the Start menu, and asks whether to start Edwin when you log in.
+7. Say **Y** to "Launch Edwin now?". Edwin opens in its own window.
+
+**Optional — a real `Edwin.exe`:** after installing, open PowerShell in the Edwin folder and run
+`powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1`. You'll get `Edwin.exe` with an arc-reactor icon you can pin to the taskbar. (It's a launcher; the shortcut does the same thing.)
+
+**If "Python installed but not found yet" appears:** close the window and double-click `Install-Edwin.bat` again — Windows needs a fresh window to see newly installed programs.
+
+---
+
+## 4. Install on a Mac
+
+1. Download Edwin and unzip it, e.g. into your **Applications** or **Documents** folder.
+2. **Right-click `Install-Edwin.command` → Open** (right-click is needed the first time, because the file isn't from the App Store). Click **Open** in the warning.
+   - If macOS refuses entirely: open **System Settings → Privacy & Security**, scroll down, click **Open Anyway**.
+3. Choose **1 Desktop** (or 2/3 as described above).
+4. If you don't have Python 3.10+, the installer installs **Homebrew** (Apple's most popular free package manager) and Python. Homebrew may ask for your Mac password — type it and press Enter (it won't show as you type).
+5. Answer the setup questions (API key, name, city).
+6. You get **~/Applications/Edwin.command** — drag it to your Dock. Optionally Edwin starts at login.
+7. The first time Edwin listens, macOS asks for **microphone permission** for your browser — click **Allow**. For Bluetooth phone distance, macOS will ask for **Bluetooth permission** for Terminal/Python — allow it.
+
+---
+
+## 5. Install on Linux
+
+```bash
+cd ~/Downloads/New\ Edwin      # wherever you unzipped it
+./install.sh                   # or: ./install.sh desktop | server | node
+```
+
+The installer uses `apt`, `dnf` or `pacman` to get Python if needed (it will ask for your password via `sudo`), installs `ffmpeg` and browser dependencies, adds Edwin to your applications menu, and can start it at login with a systemd user service.
+
+---
+
+## 6. First run: meet Edwin
+
+When Edwin opens you'll see the **HUD**:
+
+- **Center:** the arc reactor. It glows ice-blue when listening, turns gold while thinking, and pulses with Edwin's voice when speaking. Click it to start listening or to interrupt him.
+- **Left:** Presence (your phones), Power (today's spend vs. budget), Tracking (any numbers you track), Coming up (reminders and scheduled jobs).
+- **Right:** the conversation, with every tool Edwin uses shown as it happens, plus sources.
+- **Bottom:** listening modes, the mic button, and the message box.
+
+### Listening modes
+
+| Mode | What it does |
+|---|---|
+| **Off** | Mic off. You can still type. |
+| **Wake word** | Always listening for "**Edwin**". Say "Edwin, what's the weather?" or just "Edwin" and wait for "Yes, sir?". After he answers you can reply without the wake word for a few seconds. |
+| **Push to talk** | Hold the mic button, or hold **Space**, while you speak. |
+| **Conversation** | Hands-free: everything you say goes to Edwin. Good when you're alone. |
+| **Meeting** | Silently transcribes everyone (with names, if their voices are trained). Press **Finish** and Edwin writes a summary with decisions and action items. |
+| **Dictate** | Turns speech into text you can copy into anything. |
+
+Click a mode once — your browser will ask for microphone permission. Allow it.
+
+### Things to try
+
+- "Edwin, good morning." → runs the **morning briefing**.
+- "What's the weather this weekend?"
+- "Did the Panthers win?" · "When do the Hurricanes play next?"
+- "How's the market?" · "Chart Apple for six months."
+- "Track my weight at 182." · "Show me my weight this month."
+- "Remind me at 3 to call the office." · "When I get home, remind me to take out the trash."
+- "Add eggs and coffee to the shopping list."
+- "Research the best standing desks under $500." (or press **Research** first for a full cited report)
+- "Build me a mortgage calculator." (Edwin makes an interactive artifact on the HUD)
+- "Make an audio overview of that report."
+- "Run diagnostics."
+- "Switch to the Tutor persona."
+- "Stop." — interrupts Edwin any time, no wake word needed.
+
+### The tray icon (hidden icons, bottom-right)
+
+On Windows (and the Mac menu bar) Edwin shows an **arc-reactor icon** in the hidden-icons area. It's his watchdog: it keeps Edwin running in the background and **restarts him automatically if he ever crashes** (you get a notification when it does).
+
+| Icon colour | Meaning |
+|---|---|
+| Blue | Running |
+| Gold | Starting / restarting |
+| Grey | Running, microphones muted (privacy) |
+| Red | Down — right-click → View log |
+
+Hover to see status and today's spend. Right-click for **Open Edwin · Mute all microphones · Restart Edwin · View log · Start at login · Quit Edwin**. Closing Edwin's window does **not** stop him — use **Quit Edwin** in the tray menu. To keep the icon always visible: Windows Settings → Personalization → Taskbar → Other system tray icons → Edwin **On**.
+
+You can also watch your **Ubuntu server** from your desktop: `edwin tray --server https://your-server --token YOUR_TOKEN` shows a second icon for the server.
+
+### Choosing microphones and speakers
+
+Settings → **Voice** → *This device's microphone and speakers*: pick the **microphone** and the **speaker/headset** Edwin uses on this computer, press **Test microphone** (a bar shows your level) and **Test speaker**, and adjust **Listening sensitivity** (lower it if TV or music triggers him, raise it if he misses quiet speech). Echo cancellation, noise suppression and automatic gain can be switched here too. These are saved per computer/browser, so your desktop and laptop can use different mics. If the chosen mic is unplugged, Edwin falls back to the default and tells you.
+
+### If Edwin's window closes or he won't start
+
+Double-click **`Start-Edwin (debug).bat`** in the Edwin folder. It runs him in a visible window that stays open and shows any error. Every start is also logged to `data\edwin.log` (tray → View log). If a library is missing, run `Install-Edwin.bat` again — it repairs the installation.
+
+### Settings
+
+Click the **gear** (top right). Everything is there: General, Voice, People & voices, Presence, Integrations, API catalogue, Computers & VPN, Protocols, Personas, Schedule & alerts, Powers & safety, Advanced. You can also change most settings by asking ("Edwin, switch your voice to Sonia", "Edwin, turn on the sports integration") or from the command line:
+
+```
+edwin settings get
+edwin settings set tts_voice en-GB-ThomasNeural
+edwin integrations list
+edwin integrations enable sports
+```
+
+(On Windows, run these from the Edwin folder as `.venv\Scripts\edwin ...`, or open the folder in Terminal after running `.venv\Scripts\activate`.)
+
+---
+
+## 7. Teach Edwin your voice
+
+Edwin can tell people apart by voice. Each person gets a **voiceprint**: a mathematical fingerprint of how they sound, computed and stored on your computer only. No audio recordings are kept.
+
+1. **Settings → People & voices.**
+2. Add yourself first with role **owner**. Add family/colleagues as **member** (their own memories, most tools) or **guest** (conversation only).
+3. Click **Train voice** next to a person. Read the six short phrases, one per take, at your normal distance from the mic. Each take is about 4 seconds.
+4. Click **Test** and say anything — Edwin shows who he thinks it is and how sure he is.
+5. Repeat for each person. Training with the microphone you'll actually use matters most.
+
+**How it behaves afterwards**
+
+- Edwin greets recognized people by name and keeps **separate memories** for each person.
+- Unknown voices are treated as **guests**: they can chat, but can't read your email, calendar, finances or memories, and can't use powerful tools (you can change that in Powers & safety).
+- Very short phrases ("yes", "stop") can't be identified by voice, so Edwin assumes it's whoever spoke last on that device.
+- Edwin slowly refines voiceprints from confident matches. If he confuses two people, add a few more samples for each, or raise **Match threshold** (Settings → Voice) from 0.50 to 0.55–0.60.
+
+If nobody is enrolled, Edwin runs in **single-user mode**: every voice is treated as the owner.
+
+---
+
+## 8. Phones: presence, distance and "welcome home"
+
+Edwin can know where your phones are and react: "Good evening, sir — welcome home", a morning briefing when you first sit at your desk, a heads-up when you leave ("rain after 4, take an umbrella"), and location reminders ("when I get home…").
+
+He combines three sources per phone:
+
+| Source | Distance it measures | iPhone | Android | Setup |
+|---|---|---|---|---|
+| **GPS geofence** | How far the phone is from home (feet → miles) | ✔ Shortcuts app | ✔ MacroDroid / Tasker | 5 min per phone |
+| **Wi-Fi** | "At home" (on your network) or not | ✔ | ✔ | 2 min |
+| **Bluetooth** | Distance to *this computer*, in feet | ⚠ pairing needed, rough | ✔ good | 5 min |
+
+### 8.1 Add the phone
+
+**Settings → Presence → Add a phone.** Give it a name ("Sam's iPhone"), pick the type, and choose its owner. Edwin creates four default **zones**, which you can edit:
+
+| Zone | Within | Source | On arrive | On leave |
+|---|---|---|---|---|
+| desk | 7 ft | Bluetooth | greet (first time each morning = full briefing) | — |
+| room | 20 ft | Bluetooth | — | — |
+| home | 500 ft | any | protocol: welcome home | protocol: departure |
+| nearby | ~2 mi | GPS | notify ("on the way") | — |
+
+Change distances, add zones (e.g. "office" 300 ft, GPS), and set what happens: `greet`, `protocol:<name>`, `notify`, `say:<text>`, `lock` (mutes the HUD mic when you walk away), or `none`. Each zone has a cool-down so you aren't greeted twice. You can also do it by voice: "Edwin, make a zone called driveway within 100 feet of home that greets me."
+
+**Set your home point:** Settings → General → Location. Your city is enough for rough distances; for accurate geofencing enter your home's **latitude/longitude** (right-click your house in Google Maps → click the coordinates to copy them).
+
+### 8.2 GPS on iPhone (Shortcuts — built in, free)
+
+In Settings → Presence, open your phone's card and **copy its private link** (it looks like `https://…/api/presence/AbC123…`). Keep it private — it's the key.
+
+> Your phone must be able to reach Edwin. At home on Wi-Fi, `http://<your-PC's-IP>:8750` works only if Edwin's host is set to `0.0.0.0`. Away from home it needs the server setup or Tailscale (section 15). The simplest reliable option: install **Tailscale** (free) on the Edwin computer and the phone.
+
+1. Open **Shortcuts** → **Automation** → **+** → **Arrive**.
+2. **Location:** choose your home address. **Time:** Any time. Choose **Run Immediately** and turn off "Notify When Run".
+3. **Next** → **New Blank Automation** → add action **Get Current Location**.
+4. Add action **Get Contents of URL**:
+   - URL: paste your private link
+   - tap **Show More** → **Method: POST** → **Request Body: JSON**
+   - add field `lat` → Number → tap and choose *Current Location → Latitude*
+   - add field `lon` → Number → *Current Location → Longitude*
+   - add field `event` → Text → `arrive`
+5. Save. Repeat with **Leave** and `event` = `leave`.
+6. **Distance rings (optional):** add more "Arrive" automations with bigger radius circles (drag the circle on the map, e.g. 2 miles) and `event` = `update`. Edwin computes the exact distance from the coordinates.
+7. **Continuous distance (optional):** Automation → **Time of Day** → repeat **Hourly** (or several automations at different times) → same "Get Contents of URL" with `event` = `update`.
+
+### 8.3 GPS on Android (MacroDroid — free)
+
+1. Install **MacroDroid** from the Play Store. Give it location permission "Allow all the time".
+2. **Add Macro** → **Trigger: Location → Geofence Trigger** → draw a circle on your home → **Area entered**.
+3. **Action: Connectivity → HTTP Request** → Method **POST** → URL: your private link → Content type: `application/json` → Body:
+   `{"lat": "{last_loc_lat}", "lon": "{last_loc_long}", "event": "arrive"}` (insert the location values with MacroDroid's **[…] magic text** button).
+4. Save. Make a second macro for **Area exited** with `"event": "leave"`.
+5. **Continuous distance:** a macro with **Trigger: Regular Interval (15 min)** → **Action: Location → Force Location Update**, then the same HTTP request with `"event": "update"`.
+
+(Tasker, Automate, or the Home Assistant Companion app can do the same thing — anything that can send an HTTP request.)
+
+### 8.4 Wi-Fi presence
+
+1. In your router's admin page, give each phone a **reserved IP address** (often called DHCP reservation).
+2. On the phone, for your **home Wi-Fi only**, turn off rotating private addresses:
+   - iPhone: Settings → Wi-Fi → (i) next to your network → **Private Wi-Fi Address: Fixed** (or Off).
+   - Android: Settings → Wi-Fi → your network → Privacy → **Use device MAC**.
+3. In Edwin's phone card, enter that IP under **Wi-Fi address** → Save.
+
+Phones sleep their Wi-Fi to save battery, so Edwin waits ~10 minutes of not seeing a phone before deciding it's left (Settings → Presence → "Count as away after"). That's why GPS is the best "left home" signal and Wi-Fi the best "is home" signal.
+
+### 8.5 Bluetooth distance to the computer
+
+Turn on **Settings → Presence → Bluetooth distance**, then **Save**.
+
+- **Android:** Settings → Connected devices → turn Bluetooth on. In Edwin, click **Find Bluetooth devices nearby**, hold your phone next to the computer, and copy the strongest entry's **name** or **address** into the phone card. For the most reliable signal, install a free beacon app (e.g. "Beacon Simulator"), create an **iBeacon**, and paste its UUID into **Bluetooth ID**.
+- **iPhone:** iPhones change their Bluetooth address every few minutes for privacy, so they can't be tracked by address. Pair the iPhone with the computer once (computer Bluetooth settings → add device) and use its Bluetooth **name**; distance works while paired and nearby, but it's rougher than Android. GPS + Wi-Fi covers iPhones well.
+- **Calibrate:** hold the phone 3 feet (1 m) from the computer and click **Calibrate Bluetooth**. Distances become much more accurate.
+
+Bluetooth needs the radio in the computer running Edwin, or an Edwin **node** at home (section 16) if Edwin is on a server.
+
+---
+
+## 9. VPN control
+
+Edwin can switch VPNs on your computers: "Edwin, connect the desktop to Proton Switzerland", "Edwin, drop the laptop's home VPN for 20 minutes", "Is the laptop on the home VPN?".
+
+**How it stays safe:** each computer lists its VPN profiles in its own file, `node.json` (in a `.edwin` folder inside your user folder). Edwin can only switch the profiles listed there — never run arbitrary commands. Switching asks for your approval (unless you set Powers & safety → Risky actions → Just do it), and only the owner may do it by default.
+
+### 9.1 Create node.json
+
+The installer creates `C:\Users\<you>\.edwin\node.json` (Windows) or `~/.edwin/node.json` (Mac/Linux) if you said yes to VPN control. Open it in Notepad/TextEdit. Example:
+
+```json
+{
+  "name": "desktop",
+  "vpn": [
+    { "name": "proton-us-ny", "type": "wireguard", "config": "C:/VPN/proton-US-NY-12.conf", "group": "proton" },
+    { "name": "proton-switzerland", "type": "wireguard", "config": "C:/VPN/proton-CH-3.conf", "group": "proton" }
+  ]
+}
+```
+
+- `name` — what you'll call it ("Proton Switzerland" matches `proton-switzerland`).
+- `group` — profiles in the same group are exclusive: connecting one disconnects the others.
+- Use forward slashes `/` in Windows paths.
+
+After editing, restart Edwin (or the node). **Settings → Computers & VPN** lists profiles with Connect/Disconnect buttons.
+
+### 9.2 Desktop: Proton VPN
+
+The Proton VPN Windows app has no command-line control, so nothing can reliably toggle the app itself. Proton officially supports **WireGuard configuration files**, which Edwin can switch reliably:
+
+1. Install **WireGuard for Windows** from **wireguard.com/install** (free).
+2. Sign in at **account.protonvpn.com → Downloads → WireGuard configuration**.
+3. Pick **Platform: Windows**, give it a name, choose your options (NetShield, etc.), and pick a server or country → **Create** → **Download** the `.conf` file. Repeat for each server/country you like. (Manual WireGuard configs depend on your Proton plan; if the option isn't there, your plan doesn't include it.)
+4. Save the files somewhere permanent, e.g. `C:\VPN\`.
+5. Add one profile per file to `node.json` as above.
+6. **Disconnect the Proton app** when you use Edwin's profiles (two VPNs at once fight each other). You can still use the Proton app manually whenever you like.
+7. **Administrator rights:** WireGuard tunnels on Windows require admin. If you said yes to VPN control during install, the Edwin shortcut and login task run as administrator. If you added VPN later, re-run `Install-Edwin.bat` (choose Desktop) to update the shortcut.
+
+Other VPN apps: use a `custom` profile with the app's own command-line tool (many have one), or `"type": "custom"` with PowerShell commands:
+```json
+{ "name": "office", "type": "custom", "up": "rasdial \"Office VPN\"", "down": "rasdial \"Office VPN\" /disconnect", "status": "rasdial", "connected_if": "Office VPN" }
+```
+
+### 9.3 Laptop: WireGuard back to the house
+
+- **Windows:** in the WireGuard app, select your home tunnel → **Edit** → copy all the text into a file such as `C:\VPN\home.conf` (or use the original `.conf` you imported). Profile: `{ "name": "home", "type": "wireguard", "config": "C:/VPN/home.conf" }`. Needs admin (same as above).
+- **Mac (WireGuard App Store app):** profile `{ "name": "home", "type": "wireguard", "tunnel": "home" }` — `tunnel` is the tunnel's name exactly as it appears in the WireGuard app. No admin needed.
+- **Linux:** `{ "name": "home", "type": "wireguard", "config": "/etc/wireguard/home.conf" }` and allow `wg-quick` without a password: run `sudo visudo -f /etc/sudoers.d/edwin-wg` and add
+  `yourusername ALL=(root) NOPASSWD: /usr/bin/wg-quick`.
+  Or import the tunnel into NetworkManager and use `{ "type": "networkmanager", "connection": "home" }`.
+
+> **Important:** if the laptop reaches Edwin *through* the home VPN, turning that VPN off cuts the laptop off from Edwin. Always ask for a temporary drop: "drop the home VPN for 20 minutes". The laptop reconnects on its own when the time is up — the timer runs on the laptop itself.
+
+### 9.4 Who may switch VPNs
+
+Settings → Computers & VPN → **Minimum role**: *Owner only* (default) or *Owner and members*. Guests never can.
+
+---
+
+## 10. Gmail, Google Calendar and Google Sheets
+
+One-time setup, ~10 minutes, free. You create your own private "app" in Google Cloud so your data goes only between Google and your Edwin.
+
+1. Go to **console.cloud.google.com** and sign in with the Google account you want Edwin to use.
+2. Top bar → project picker → **New project** → name it "Edwin" → Create → select it.
+3. Menu → **APIs & Services → Library**. Search and **Enable** each of: **Gmail API**, **Google Calendar API**, **Google Sheets API**.
+4. Menu → **Google Auth Platform** (older consoles: **OAuth consent screen**) → **Get started**:
+   - App name "Edwin", your email as support email → **Audience: External** → your email as contact → Create.
+   - **Audience → Test users → Add users** → add your own Gmail address.
+5. **Clients → Create client** (older: Credentials → Create credentials → OAuth client ID):
+   - **Application type: Web application**, name "Edwin".
+   - **Authorized redirect URIs → Add URI:** `http://localhost:8750/api/oauth/google/callback`
+     If Edwin runs on a server, also add `https://YOUR-EDWIN-ADDRESS/api/oauth/google/callback`.
+   - **Create.** Copy the **Client ID** and **Client secret**.
+6. In Edwin: **Settings → Integrations → Gmail, Calendar & Sheets → Setup & settings** → paste both → **Save** → **Connect Google**.
+7. Google shows **"Google hasn't verified this app"** — expected, because it's your own private app. Click **Advanced → Go to Edwin (unsafe)** → allow access. You'll see "Google connected".
+
+**Staying connected:** while the app is in *Testing* status, Google expires the connection after 7 days. To avoid reconnecting weekly, go to **Google Auth Platform → Audience → Publish app** (Production). For a personal app you don't need Google's verification; you'll just keep seeing the "unverified" screen whenever you reconnect. If Google won't let you publish, leave it in Testing and press Connect Google again weekly.
+
+**What Edwin can do:** search/read/summarize mail, draft replies (to your Drafts folder), and **send only after you approve each email**; archive/star/mark read (asks first); trash (always asks). View/create/move calendar events (asks first; deleting always asks), find free time. Read and append rows in any Google Sheet you give him the link to.
+
+---
+
+## 11. QuickBooks Online
+
+Read-only by default. Optionally, Edwin can prepare **invoices and estimates (quotes)** — each one is shown to you line by line with the total and must be approved; it's created in QuickBooks but **not emailed**. Edwin has **no ability** to pay bills, move money, record payments, delete, void, or email anything in QuickBooks — that code doesn't exist in Edwin, so no setting or request can turn it on.
+
+### 11.1 Create your free Intuit developer app
+
+1. Go to **developer.intuit.com** → **Sign in** with the same Intuit account you use for QuickBooks.
+2. **Dashboard → Create an app → QuickBooks Online and Payments** → name "Edwin" → scope **com.intuit.quickbooks.accounting** (Accounting only).
+3. Open the app → **Keys & credentials**:
+   - **Development** keys work immediately with a **sandbox** test company (good for trying things safely).
+   - **Production** keys (your real books) need the app's details filled in: Intuit asks for an end-user license URL and privacy policy URL, host domain, and a short compliance questionnaire. For a private, internal app you can host two simple pages (a Google Doc published to the web works) stating it's a private tool for your own company.
+
+### 11.2 Connect — Option A (easiest for a desktop install): OAuth Playground
+
+1. In the app's **Keys & credentials (Production)** → **Redirect URIs** → add `https://developer.intuit.com/v2/OAuth2Playground/RedirectUrl` → Save.
+2. Go to **developer.intuit.com/app/developer/playground**. Select your app, the **Production** keys, tick **Accounting**, click **Get authorization code**, sign in, and choose your company.
+3. Click **Get tokens**. Copy the **Refresh token** and the **Realm ID** (your company ID).
+4. In Edwin: Settings → Integrations → QuickBooks → paste the **Client ID** and **Client secret** → Save. Then in the "Alternative" box paste the refresh token and realm ID → **Save**. You should see "QuickBooks connected".
+
+Edwin refreshes the connection automatically from then on.
+
+### 11.3 Connect — Option B (server with https)
+
+Add `https://YOUR-EDWIN-ADDRESS/api/oauth/quickbooks/callback` as a redirect URI, paste the client ID/secret in Edwin, set Settings → General → **Public URL**, then press **Connect QuickBooks**. (Intuit's production keys require https redirect addresses, which is why desktops use Option A.)
+
+### 11.4 Turning on invoice/estimate creation
+
+Settings → Integrations → QuickBooks → tick **Allow creating invoices & estimates (with approval)**. Then: "Edwin, draft an estimate for Acme Landscaping: 12 hours of design at $95 and materials $430." Edwin finds the customer and items, shows you every line and the total, and waits for **Approve**.
+
+Try first with **Environment: sandbox** and Development keys if you want to see how it behaves.
+
+---
+
+## 12. Talk to Edwin from anywhere
+
+### Telegram (free) — chat and voice notes from your phone, no server needed
+1. In Telegram, message **@BotFather** → `/newbot` → choose a name and a username ending in `bot` → copy the **token**.
+2. Edwin → Settings → Integrations → Telegram → paste the token → Save → switch it on.
+3. Message your new bot anything. Edwin replies with your **chat ID** and shows a notification. Paste that number into **Allowed chat IDs** → Save.
+4. Now text or send **voice notes** to your bot; Edwin answers there. Only chat IDs on the list are allowed. Urgent alerts are also sent to you on Telegram.
+
+### Phone push alerts with ntfy (free, no account)
+1. Install **ntfy** (App Store / Play Store).
+2. Tap **+** → subscribe to a topic with a long random name, e.g. `edwin-sam-7f3k29xq` (anyone who knows the name could read it — make it unguessable).
+3. Edwin → Settings → Integrations → Phone push alerts → enter the same topic → Save.
+
+### Discord bot — talk to Edwin in your Discord server
+Anyone in your server types `Edwin - …` or `Edwin ~ …` and Edwin answers in the channel. He runs as his **own bot account** (automating your personal account would break Discord's rules and risk a ban). Full steps: Settings → Integrations → *Discord bot* → **Full setup guide**, or INTEGRATIONS.md → Discord bot. In short: discord.com/developers → New Application "Edwin" → Bot → Reset Token (copy) → turn on **Message Content Intent** → paste the token in Edwin → click **Add Edwin to a server** → map your Discord user ID to your name so you're recognised as the owner.
+
+### Discord / Slack webhooks
+Paste a channel **webhook URL** (Discord: channel → Edit → Integrations → Webhooks; Slack: api.slack.com/apps → Incoming Webhooks). Edwin asks before posting.
+
+---
+
+## 13. Smart home: Home Assistant
+
+If you run Home Assistant: open your profile (bottom-left) → **Security** → **Long-lived access tokens → Create token**. In Edwin: Integrations → Home Assistant → URL (e.g. `http://homeassistant.local:8123`) and token → Save. Then "Edwin, lights to 30 percent", "set the thermostat to 70", "is the garage closed?". Locks, alarms and garage doors always ask first.
+
+Combine with presence: in a phone's **home** zone set *On arrive* to `protocol:welcome home` and add a step to the "welcome home" protocol like "Turn on the entry lights" (Settings → Protocols).
+
+---
+
+## 14. Running Edwin on a server
+
+A server can be a spare PC, a mini PC (Intel NUC, Raspberry Pi 5 with 8 GB), or a cloud VPS (Hetzner, DigitalOcean, Linode — $5–10/month; 2 GB RAM is enough without local Whisper, 4 GB with it).
+
+### Option A — the installer (Ubuntu/Debian)
+```bash
+# on the server
+sudo apt-get install -y unzip
+unzip edwin.zip && cd "New Edwin"
+./install.sh server
+```
+It installs Edwin as a **systemd service** (starts at boot, restarts if it crashes) and can set up **Caddy** for free automatic HTTPS if you have a domain.
+
+Useful commands:
+```bash
+sudo systemctl status edwin          # is it running?
+sudo journalctl -u edwin -f          # live logs
+sudo systemctl restart edwin
+.venv/bin/edwin token                # show the access token / login link
+```
+
+### Option B — Docker
+```bash
+cp .env.example .env        # put your ANTHROPIC_API_KEY in it
+docker compose up -d        # Edwin on port 8750
+# with automatic HTTPS (set EDWIN_DOMAIN in .env and point the domain at this server):
+docker compose --profile https up -d
+docker compose exec edwin edwin token
+```
+
+### Connecting from your computer
+Open `https://your-edwin-address/?token=YOUR_TOKEN` once in the browser — the token is saved as a cookie, so afterwards just open `https://your-edwin-address`. In Chrome/Edge use **⋮ → Cast, save and share → Install page as app** to get an app window and taskbar icon. On iPhone: Safari → Share → **Add to Home Screen**.
+
+From a terminal: `edwin chat --server https://your-edwin-address --token YOUR_TOKEN`.
+
+> On a server, **speech recognition still works for you at home**: your browser records, the server transcribes. Bluetooth/Wi-Fi presence and VPN switching need an **Edwin node** at home (section 16).
+
+---
+
+## 15. HTTPS
+
+Browsers only allow the **microphone** (and phone location) on `https://` pages or `localhost`. On the computer Edwin runs on, `http://localhost:8750` is fine. From other devices you need https. Three free ways:
+
+1. **Tailscale (easiest, no domain, nothing exposed to the internet).** Install Tailscale on the Edwin machine and on each device (free for personal use), sign in with the same account. On the Edwin machine run `tailscale serve --bg 8750`. Edwin is now at `https://<machine-name>.<your-tailnet>.ts.net` from all your devices, with a real certificate. Set that as **Public URL** in Settings → General.
+2. **Caddy + your own domain.** Point a DNS record (e.g. `edwin.yourdomain.com`) at the server, then use the installer's Caddy option or `docker compose --profile https up -d`. Caddy gets and renews certificates automatically. Open ports 80 and 443 on your router/firewall.
+3. **Cloudflare Tunnel.** If you use Cloudflare for your domain: `cloudflared tunnel --url http://localhost:8750` (or a named tunnel) gives you https without opening ports.
+
+---
+
+## 16. Edwin nodes
+
+A **node** is a tiny Edwin helper on another computer. It lets Edwin (running elsewhere) switch that computer's VPN and scan Wi-Fi/Bluetooth there for your phones.
+
+- Run the installer on that computer and choose **3 Node**. It asks for your Edwin server's address and access token (`edwin token` on the server), a name ("laptop", "desktop"), and whether to scan Bluetooth. It starts automatically at login (as administrator on Windows, for WireGuard).
+- Manual: `edwin node --server https://your-edwin --token TOKEN --name laptop --ble`
+- Then list its VPN profiles in that computer's `node.json` (section 9).
+
+If Edwin runs **on your desktop itself**, the desktop doesn't need a node — VPN control and scanning are built in. Your laptop would run a node pointed at the desktop (e.g. via Tailscale).
+
+---
+
+## 17. Updating, backing up, uninstalling
+
+- **Update:** Settings → **Plugins & updates** → upload the new `New-Edwin.zip` → **Install update** (or say "Edwin, update yourself", or run `edwin update --zip New-Edwin.zip`). Edwin backs up first, keeps your `data` folder, reinstalls libraries and restarts. **Roll back** with one click or `edwin update --rollback`. Full details and plugins: **PLUGINS.md**.
+- **Back up:** copy the `data` folder. It holds settings, memories, voiceprints, conversations, tracked data and Edwin's workspace files. (Docker: the `./data` folder.)
+- **Your files:** everything Edwin writes (reports, journals, meeting notes, audio overviews, artifacts) is in `data/workspace`.
+- **Uninstall:** delete the Edwin folder. On Windows also delete the shortcuts and run `schtasks /Delete /TN "Edwin" /F` (and "Edwin Node"/"Edwin Server" if used). Mac: delete `~/Library/LaunchAgents/com.edwin.*`. Linux: `systemctl --user disable --now edwin` (or `sudo systemctl disable --now edwin` for servers).
+
+---
+
+## 18. Troubleshooting
+
+Run **`edwin doctor`** first — it checks every part and tells you the fix. In the HUD, say "**run diagnostics**".
+
+| Problem | Fix |
+|---|---|
+| "No Anthropic API key is configured" | Settings → General → paste the key → Save. |
+| "My API key was rejected" | Copy the key again from platform.claude.com; check you have credit. |
+| Microphone won't turn on | Allow the mic in the browser (padlock icon in the address bar). From another device you need https (section 15). |
+| Edwin doesn't react to "Edwin" | Watch the caption under the reactor: if your words appear but he ignores them, say "Edwin" at the very start. Try Push to talk to confirm the mic works. In noisy rooms use a better mic. |
+| Edwin hears himself / talks over himself | Use headphones, or lower the speaker volume. Echo cancellation is on, but loud speakers near the mic can still leak. |
+| Speech recognition slow | Settings → Voice → Whisper model → `tiny.en`, or install on a machine with an NVIDIA GPU and pick `small.en`. |
+| "Whisper isn't available" | Run `edwin doctor`; on Linux install `ffmpeg`. The HUD falls back to the browser's recognition (Chrome/Edge). |
+| No voice / robotic voice | Microsoft voices need internet; Edwin falls back to the browser voice. Settings → Voice → Preview voice. |
+| Wrong person recognised | Add more voice samples for both people; raise Match threshold to 0.55–0.60. |
+| Phone presence never changes | Settings → Presence: check the zone distances and home location. Test the iPhone/Android automation by running it manually. The phone must reach Edwin's address. |
+| Bluetooth "unavailable" | The computer needs Bluetooth turned on; on Mac allow Bluetooth for Terminal/Python in Privacy & Security; on Linux install `bluez`. |
+| VPN switching fails on Windows | Edwin/the node must run as administrator; re-run the installer. Check the `.conf` path in node.json uses `/`. |
+| Google "access blocked" | Add yourself as a **test user** (section 10 step 4). |
+| QuickBooks "invalid_grant" | The refresh token expired or was used elsewhere; get a fresh one from the OAuth Playground. |
+| Browser tool fails | Run `.venv\Scripts\python -m playwright install chromium` (Windows) or `.venv/bin/python -m playwright install chromium`. |
+| HUD says Offline | Edwin isn't running: start it from the shortcut or `edwin`. Servers: `sudo systemctl status edwin`. |
+| Edwin's window closes by itself / he won't start | Run `Start-Edwin (debug).bat` to see the error; check `data\edwin.log`. Re-running `Install-Edwin.bat` repairs missing libraries. |
+| Wrong microphone | Settings → Voice → This device → Microphone. |
+| No tray icon | Windows hides new icons: click the ^ arrow, or Settings → Personalization → Taskbar → Other system tray icons → Edwin on. |
+| Forgot the access token | `edwin token` on the Edwin machine. |
+| Many public APIs fail | Run `edwin apis verify` once — it hides the ones that went offline. |
+
+Logs: the terminal window, `~/Library/Logs/edwin.log` (Mac LaunchAgent), `journalctl -u edwin` (Linux server), or Settings → Advanced → Diagnostics.
+
+---
+
+## 19. What it costs
+
+| Item | Cost |
+|---|---|
+| Edwin itself | Free (it's yours) |
+| Claude API | Pay per use. Light personal use: about $2–10/month; heavy daily use with research and voice: $15–40/month. Sonnet 5.5 (default) is $2 per million input tokens / $10 per million output; Haiku 5.5 is much cheaper; Opus is used only in Deep mode. Web searches cost $10 per 1,000. Set a daily budget in Settings; the Power meter tracks it. |
+| Voices, speech recognition, voiceprints | Free (Microsoft neural voices online; Whisper and voiceprints run on your machine) |
+| Weather, sports, markets, news, maps, 1,200+ public APIs | Free |
+| Telegram, ntfy, Google, QuickBooks developer app, Home Assistant, Tailscale, Caddy | Free |
+| Server (optional) | $0 on your own hardware; $5–10/month for a VPS |
+| ElevenLabs / OpenAI voices (optional) | Their own pricing — not needed |
+
+Tips to spend less: keep the everyday model on Sonnet or Haiku with effort **low/medium**, turn off follow-up suggestions, and use Deep/Research only when you want it.
+
+---
+
+## 20. Security notes
+
+- **Access token:** every device needs it once. Treat it like a password. Change it by deleting `data/auth_token` and restarting Edwin.
+- **Local by default:** desktop installs listen only on `localhost`. Server installs should be behind HTTPS (Caddy/Tailscale/Cloudflare).
+- **Confirmations:** sending email/messages, calendar changes, purchases-like actions, deletes, shell commands, VPN changes, locks/garage, posting to channels, and QuickBooks documents all ask first. Sending email, deleting, shell commands, and QuickBooks creation **always** ask, even in "Just do it" mode.
+- **Never typed by Edwin:** passwords, card numbers, and government IDs on websites. He'll ask you to do that part.
+- **Voices:** voiceprints are numbers, not recordings, and never leave your machine. Voice recognition is convenient, not bank-grade security: someone imitating you closely or playing a recording could fool it. Keep guest permissions low and keep "Risky actions → Ask me first".
+- **Privacy lockdown:** "Edwin, lockdown" mutes every microphone and restricts Edwin to the owner until you lift it.
+- **Data:** conversations, memories and files stay in your `data` folder. What you ask is sent to Anthropic's API to be answered (subject to Anthropic's commercial terms, which don't use API data for training by default).
