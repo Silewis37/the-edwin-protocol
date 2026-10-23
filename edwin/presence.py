@@ -15,11 +15,13 @@ import asyncio
 import json
 import logging
 import math
+import os
 import platform
 import re
 import secrets
 import shutil
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Awaitable, Callable
 
 if TYPE_CHECKING:
@@ -65,57 +67,83 @@ def fmt_dist(m: float | None, units: str) -> str:
 # Scanners (also used by the stand-alone `edwin sensor` on a home PC)
 # ────────────────────────────────────────────────────────────────────
 class LanScanner:
+    """Is a phone on the home network? On Windows this uses the network APIs directly (no ping/arp commands, so no
+    windows ever flash); elsewhere it uses ping / the ARP table."""
+
+    _last_sweep = 0.0
+
     async def seen(self, host: str) -> bool:
         host = host.strip()
         if not host:
             return False
         if re.fullmatch(r"([0-9a-f]{2}[:-]){5}[0-9a-f]{2}", host, re.I):
-            return await self._mac_present(host)
+            return await self._mac_present(host.lower().replace("-", ":"))
         return await self._ping(host)
 
+    # ── ping ──
     async def _ping(self, host: str, quick: bool = False) -> bool:
+        if os.name == "nt":
+            return await asyncio.to_thread(_win_ping, host, 400 if quick else 1000)
         if not shutil.which("ping"):
             return False
-        flags = ["-n", "1", "-w", "400" if quick else "1000"] if platform.system() == "Windows" else ["-c", "1", "-W", "1"]
         try:
-            p = await asyncio.create_subprocess_exec("ping", *flags, host, stdout=asyncio.subprocess.DEVNULL,
+            p = await asyncio.create_subprocess_exec("ping", "-c", "1", "-W", "1", host, stdout=asyncio.subprocess.DEVNULL,
                                                      stderr=asyncio.subprocess.DEVNULL)
             return (await asyncio.wait_for(p.wait(), 4)) == 0
         except Exception:
             return False
 
-    _last_sweep = 0.0
-
+    # ── MAC address ──
     async def _sweep(self) -> None:
-        """Ping every address on the home /24 once (at most every 2 min) so the ARP table lists every phone."""
+        """Poke every address on the home /24 (at most every 2 min) so the ARP table learns every phone.
+        A UDP packet to each address makes the OS resolve it — no commands, no admin rights."""
         if time.time() - LanScanner._last_sweep < 120:
             return
         LanScanner._last_sweep = time.time()
-        from .app import network_address
-        ip = network_address()
-        if not ip or ip.startswith("100."):
-            import socket
-            try:
-                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
-                    so.connect(("10.255.255.255", 1)); ip = so.getsockname()[0]
-            except Exception:
-                return
+        import socket
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+                so.connect(("10.255.255.255", 1))
+                ip = so.getsockname()[0]
+        except Exception:
+            return
+        if ip.startswith("127."):
+            return
         prefix = ip.rsplit(".", 1)[0]
-        sem = asyncio.Semaphore(48)
 
-        async def one(n: int):
-            async with sem:
-                await self._ping(f"{prefix}.{n}", quick=True)
-        await asyncio.gather(*(one(n) for n in range(1, 255)))
+        def poke():
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+                so.setblocking(False)
+                for n in range(1, 255):
+                    try:
+                        so.sendto(b"\0", (f"{prefix}.{n}", 9))   # port 9 = discard
+                    except OSError:
+                        pass
+        await asyncio.to_thread(poke)
+        await asyncio.sleep(2)
 
     async def _mac_present(self, mac: str) -> bool:
-        if await self._arp_has(mac):
-            return True
-        await self._sweep()
-        return await self._arp_has(mac)
+        ip = await self._ip_for_mac(mac)
+        if not ip:
+            await self._sweep()
+            ip = await self._ip_for_mac(mac)
+        if not ip:
+            return False
+        if os.name == "nt":
+            # Ask the phone directly (ARP request) — a stale table entry doesn't count as home.
+            return await asyncio.to_thread(_win_sendarp, ip, mac)
+        return True
 
-    async def _arp_has(self, mac: str) -> bool:
-        mac = mac.lower().replace("-", ":")
+    async def _ip_for_mac(self, mac: str) -> str:
+        if os.name == "nt":
+            return (await asyncio.to_thread(_win_arp_table)).get(mac, "")
+        try:
+            for line in Path("/proc/net/arp").read_text().splitlines()[1:]:
+                f = line.split()
+                if len(f) >= 4 and f[3].lower() == mac and f[2] != "0x0":
+                    return f[0]
+        except Exception:
+            pass
         for cmd in (["ip", "neigh"], ["arp", "-a"]):
             if not shutil.which(cmd[0]):
                 continue
@@ -123,12 +151,73 @@ class LanScanner:
                 p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
                                                          stderr=asyncio.subprocess.DEVNULL)
                 out, _ = await asyncio.wait_for(p.communicate(), 5)
-                txt = out.decode(errors="ignore").lower().replace("-", ":")
-                for line in txt.splitlines():
+                for line in out.decode(errors="ignore").lower().replace("-", ":").splitlines():
                     if mac in line and "failed" not in line and "incomplete" not in line:
-                        return True
+                        m = re.search(r"(\d+\.\d+\.\d+\.\d+)", line)
+                        return m.group(1) if m else "?"
             except Exception:
                 continue
+        return ""
+
+
+# ── Windows network helpers (iphlpapi via ctypes: no subprocesses) ──
+def _win_ping(host: str, timeout_ms: int) -> bool:
+    import ctypes
+    import socket
+    try:
+        ip = socket.gethostbyname(host)
+        addr = int.from_bytes(socket.inet_aton(ip), "little")
+        icmp = ctypes.windll.iphlpapi
+        h = icmp.IcmpCreateFile()
+        try:
+            data = b"edwin"
+            buf = ctypes.create_string_buffer(64 + len(data) + 8)
+            n = icmp.IcmpSendEcho(h, ctypes.c_ulong(addr), data, len(data), None, buf, len(buf), timeout_ms)
+            # ICMP_ECHO_REPLY.Status (2nd ULONG) == 0 means success
+            return n > 0 and int.from_bytes(buf.raw[4:8], "little") == 0
+        finally:
+            icmp.IcmpCloseHandle(h)
+    except Exception:
+        return False
+
+
+def _win_arp_table() -> dict[str, str]:
+    import ctypes
+    import socket
+    out: dict[str, str] = {}
+    try:
+        size = ctypes.c_ulong(0)
+        ctypes.windll.iphlpapi.GetIpNetTable(None, ctypes.byref(size), False)
+        buf = ctypes.create_string_buffer(size.value)
+        if ctypes.windll.iphlpapi.GetIpNetTable(buf, ctypes.byref(size), False) != 0:
+            return out
+        raw = buf.raw
+        count = int.from_bytes(raw[0:4], "little")
+        for i in range(count):
+            r = raw[4 + i * 24: 4 + (i + 1) * 24]   # MIB_IPNETROW
+            plen = int.from_bytes(r[4:8], "little")
+            typ = int.from_bytes(r[20:24], "little")
+            if plen != 6 or typ == 2:          # 2 = invalid
+                continue
+            mac = ":".join(f"{x:02x}" for x in r[8:14])
+            out[mac] = socket.inet_ntoa(r[16:20])
+    except Exception:
+        pass
+    return out
+
+
+def _win_sendarp(ip: str, mac: str) -> bool:
+    import ctypes
+    import socket
+    try:
+        dest = int.from_bytes(socket.inet_aton(ip), "little")
+        buf = (ctypes.c_ulong * 2)()
+        ln = ctypes.c_ulong(6)
+        if ctypes.windll.iphlpapi.SendARP(ctypes.c_ulong(dest), 0, buf, ctypes.byref(ln)) != 0:
+            return False
+        got = ":".join(f"{x:02x}" for x in bytes(buf)[: ln.value])
+        return got == mac
+    except Exception:
         return False
 
 

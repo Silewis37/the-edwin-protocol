@@ -311,7 +311,6 @@ async function saveZones(dev, zones) { await api("/api/presence/devices", { meth
 function fieldsInline(dev) {
   const lan = h("input", { value: dev.lan_host || "", placeholder: "192.168.1.42 or phone hostname or MAC" });
   const bid = h("input", { value: dev.ble_id || "", placeholder: "Bluetooth address or iBeacon UUID" });
-  const seen = st.lan_ts ? `Wi-Fi: last seen ${Math.round((Date.now() / 1000 - st.lan_ts) / 60)} min ago` : "Wi-Fi: not seen yet";
   const bname = h("input", { value: dev.ble_name || "", placeholder: "Bluetooth name (e.g. Pixel 8)" });
   return h("div", {}, h("div", { class: "fields" },
     h("div", { class: "field" }, h("label", {}, "Wi-Fi address"), lan, h("div", { class: "help" }, "Give the phone a reserved IP in your router, and turn off ‘private/rotating address’ for your home Wi-Fi on the phone.")),
