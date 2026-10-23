@@ -78,7 +78,12 @@ class VoicePipeline:
             text, (person, info) = await asyncio.gather(do_stt(), do_id())
         except Exception as ex:
             log.exception("voice processing")
-            await e.hub.emit({"type": "voice_error", "message": str(ex)}, client_id=client.id)
+            msg = str(ex).split("\n")[0]
+            if not e.stt.available:
+                msg = ("Speech recognition on this machine crashed, so I've switched to your browser's speech "
+                       "recognition. Details: " + msg)
+            await e.hub.emit({"type": "voice_error", "message": msg}, client_id=client.id)
+            e.hub.broadcast_nowait({"type": "settings"})
             return
         text = (text or "").strip()
         if mode == "dictate":

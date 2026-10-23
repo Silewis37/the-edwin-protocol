@@ -20,6 +20,11 @@ class People:
         self.edwin = edwin
         self.db = edwin.db
         self.engine = SpeakerEngine(edwin.settings.data_path / "models")
+        if edwin.settings.voice_isolation:
+            from .voice.worker import IsolatedSpeaker
+            self.embedder = IsolatedSpeaker(self.engine, edwin.settings)
+        else:
+            self.embedder = self.engine
 
     # ── CRUD ────────────────────────────────────────────────────────
     def count(self) -> int:
@@ -97,7 +102,7 @@ class People:
         p = self.get(name)
         if not p:
             raise ValueError(f"No person named {name}. Add them first.")
-        emb = self.engine.embed(audio)
+        emb = self.embedder.embed(audio)
         if emb is None:
             return {"ok": False, "error": "That clip was too short or too quiet — try again a little louder."}
         dim = emb.shape[0]
@@ -129,7 +134,9 @@ class People:
         if not s.speaker_id or not enrolled:
             # Nobody enrolled yet: single-user mode, the voice is the owner's.
             return self.owner(), {"mode": "single-user"}
-        emb = self.engine.embed(audio)
+        emb = self.embedder.embed(audio)
+        if emb is None and self.engine.backend == "disabled":
+            return (fallback or self.owner()), {"mode": "voice recognition unavailable"}
         if emb is None:
             return (fallback or Person(None, "Guest", "guest")), {"mode": "too-short", "sticky": bool(fallback)}
         m = self.engine.identify(emb, enrolled, s.speaker_threshold)

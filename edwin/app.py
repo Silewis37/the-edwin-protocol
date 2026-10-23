@@ -36,6 +36,7 @@ from .tools.base import Person
 from .tools.tracker import latest_metrics
 from .voice.pipeline import VoicePipeline
 from .voice.stt import STT
+from .voice.worker import IsolatedSTT
 from .voice.tts import TTS, SpeechStream
 
 log = logging.getLogger("edwin")
@@ -56,7 +57,7 @@ class Edwin:
         self.scheduler = Scheduler(self)
         self.presence = PresenceEngine(self)
         self.browser = Browser(self)
-        self.stt = STT(self.settings)
+        self.stt = IsolatedSTT(self.settings) if self.settings.voice_isolation else STT(self.settings)
         self.tts = TTS(self)
         self.voice = VoicePipeline(self)
         self.nodes = NodeManager(self)
@@ -79,12 +80,15 @@ class Edwin:
         if self.settings.stt_provider == "whisper":
             asyncio.create_task(asyncio.to_thread(self.stt.warm))
         if self.settings.speaker_id:
-            asyncio.create_task(asyncio.to_thread(self.people.engine.ready))
+            asyncio.create_task(asyncio.to_thread(self.people.embedder.ready))
         self.ensure_journal_job()
         self.db.log("startup", {"version": __version__})
         log.info("Edwin %s online.", __version__)
 
     async def stop(self) -> None:
+        for w in (getattr(self.stt, "worker", None), getattr(self.people.embedder, "worker", None)):
+            if w is not None:
+                w.stop()
         await self.browser.close()
         await self.mcp.close()
         await self.http.aclose()
@@ -294,7 +298,7 @@ class Edwin:
             except Exception as ex:
                 api_ok = f"error: {type(ex).__name__}"
         return {
-            "version": __version__, "uptime_min": round((time.time() - self.started) / 60, 1),
+            "version": __version__, "safe_mode": os.environ.get("EDWIN_SAFE_MODE") == "1", "uptime_min": round((time.time() - self.started) / 60, 1),
             "host": {"os": f"{platform.system()} {platform.release()}", "python": sys.version.split()[0],
                      "cpu_percent": psutil.cpu_percent(interval=0.3), "memory_percent": psutil.virtual_memory().percent,
                      "disk_free_gb": round(disk.free / 1e9, 1)},
@@ -302,6 +306,7 @@ class Edwin:
             "voice": {"stt": "whisper " + s.whisper_model if self.stt.available else (self.stt.error or "browser"),
                       "tts": s.tts_provider + (f" ({self.tts.error})" if self.tts.error else ""),
                       "speaker_id": self.people.engine.backend + (f" ({self.people.engine.error})" if self.people.engine.error else ""),
+                      "isolated_engines": self.settings.voice_isolation,
                       "enrolled_voices": len(self.people.voice_enrolled())},
             "browser": "ready" if self.browser.page else ("available" if self.browser.available else self.browser.error),
             "integrations": {i["id"]: ("on" if i["enabled"] else ("needs setup" if i["switched_on"] else "off"))

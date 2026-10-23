@@ -115,6 +115,14 @@ def cmd_serve(a) -> None:
     if a.port:
         s.port = a.port
     log_path = _setup_logging(s)
+    try:
+        import faulthandler
+        _crash = open(s.data_path / "crash.log", "a", buffering=1)
+        _crash.write(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')} Edwin started ===\n")
+        faulthandler.enable(file=_crash, all_threads=True)
+        cmd_serve._crash = _crash  # keep the file open
+    except Exception:
+        pass
     url = _local_url(s)
     # Already running (e.g. it starts at login and you clicked the shortcut): just open the window.
     if _port_in_use(s.host, s.port):

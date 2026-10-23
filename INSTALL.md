@@ -536,6 +536,7 @@ Run **`edwin doctor`** first — it checks every part and tells you the fix. In 
 | QuickBooks "invalid_grant" | The refresh token expired or was used elsewhere; get a fresh one from the OAuth Playground. |
 | Browser tool fails | Run `.venv\Scripts\python -m playwright install chromium` (Windows) or `.venv/bin/python -m playwright install chromium`. |
 | HUD says Offline | Edwin isn't running: start it from the shortcut or `edwin`. Servers: `sudo systemctl status edwin`. |
+| Tray says "stopped unexpectedly (code 3221225477)" | That's a native-library crash (0xC0000005). Since 1.2.1 the voice engines run in separate processes, so they can't take Edwin down; after 3 crashes the tray switches to **safe mode** (voice engines, Bluetooth and Edwin's browser off; your browser's speech recognition still works). Send `data\crash.log` to get the cause fixed. Settings → Voice → *Run Whisper on* **CPU** avoids most GPU-driver crashes. |
 | Edwin's window closes by itself / he won't start | Run `Start-Edwin (debug).bat` to see the error; check `data\edwin.log`. Re-running `Install-Edwin.bat` repairs missing libraries. |
 | Wrong microphone | Settings → Voice → This device → Microphone. |
 | No tray icon | Windows hides new icons: click the ^ arrow, or Settings → Personalization → Taskbar → Other system tray icons → Edwin on. |

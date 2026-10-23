@@ -51,6 +51,7 @@ class Watchdog:
         self.stopping = False
         self.notify = notify
         self._listeners: list = []
+        self.safe_mode = False
 
     # ── http helpers ────────────────────────────────────────────────
     def _req(self, path: str, body: dict | None = None, timeout: float = 4):
@@ -81,7 +82,11 @@ class Watchdog:
         if self.healthy():   # someone else already runs it (e.g. a login task) — just watch
             return
         flags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env = dict(os.environ)
+        if self.safe_mode:  # switch off the native add-ons that can crash (voice engines, Bluetooth, browser)
+            env.update(EDWIN_SAFE_MODE="1", EDWIN_STT_PROVIDER="browser", EDWIN_SPEAKER_ID="false",
+                       EDWIN_PRESENCE_BLE_SCAN="false", EDWIN_ENABLE_BROWSER="false")
+        self.proc = subprocess.Popen(self.cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                                      creationflags=flags, cwd=str(Path(__file__).resolve().parent.parent))
         self.state = "starting"
 
@@ -115,9 +120,14 @@ class Watchdog:
             if crashed or never_started:
                 now = time.time()
                 self.restarts = [t for t in self.restarts if now - t < 600] + [now]
-                if len(self.restarts) > 5:
+                if len(self.restarts) == 3 and not self.safe_mode:
+                    self.safe_mode = True
+                    self.notify("Edwin is in safe mode", "He crashed 3 times, so he was restarted with voice "
+                                "engines, Bluetooth and his browser switched off. Your browser's speech recognition "
+                                "still works. Send data\\crash.log to get it fixed.")
+                if len(self.restarts) > 6:
                     self.state, self.detail = "down", "keeps crashing — open the log"
-                    if len(self.restarts) == 6:
+                    if len(self.restarts) == 7:
                         self.notify("Edwin keeps stopping", "He crashed 5 times in 10 minutes. Right-click the tray "
                                                            "icon → View log, or run Start-Edwin (debug).bat.")
                     return
@@ -225,6 +235,9 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
             webbrowser.open(f"{url}/?token={token}")
 
     def view_log(*_):
+        crash = log_path.parent / "crash.log"
+        if crash.exists() and crash.stat().st_size > 0 and os.name == "nt":
+            os.startfile(str(crash))  # type: ignore[attr-defined]
         if log_path.exists():
             if os.name == "nt":
                 os.startfile(str(log_path))  # type: ignore[attr-defined]
@@ -238,7 +251,7 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
         icon.stop()
 
     def title() -> str:
-        where = "" if manage else f" ({url})"
+        where = (" — SAFE MODE" if wd.safe_mode else "") if manage else f" ({url})"
         extra = f" · ${wd.cost:.2f} today" if wd.state == "ok" else ""
         mic = " · mics muted" if wd.privacy else ""
         return f"Edwin{where} — {wd.detail or wd.state}{extra}{mic}"[:127]
@@ -252,6 +265,9 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
         pystray.MenuItem("Restart Edwin", lambda i, it: threading.Thread(target=wd.restart_server, daemon=True).start(),
                          visible=manage),
         pystray.MenuItem("View log", view_log, visible=manage),
+        pystray.MenuItem("Leave safe mode", lambda i, it: (setattr(wd, "safe_mode", False), wd.restarts.clear(),
+                                                           threading.Thread(target=wd.restart_server, daemon=True).start()),
+                         visible=lambda _i: manage and wd.safe_mode),
         pystray.MenuItem("Start at login", lambda i, it: _autostart_set(not _autostart_get()),
                          checked=lambda _i: _autostart_get(), visible=manage and os.name == "nt"),
         pystray.Menu.SEPARATOR,

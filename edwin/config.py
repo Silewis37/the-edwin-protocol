@@ -84,7 +84,8 @@ class Settings:
     # ── Voice in ────────────────────────────────────────────────────
     stt_provider: str = "whisper"             # whisper (on this machine) | browser
     whisper_model: str = "base.en"            # tiny.en | base.en | small.en | medium.en | large-v3
-    whisper_device: str = "auto"              # auto | cpu | cuda
+    whisper_device: str = "cpu"               # cpu (reliable) | cuda (NVIDIA GPU) | auto
+    voice_isolation: bool = True              # run voice engines in separate processes so a crash can't stop Edwin
     wake_word: str = "edwin"
     follow_up_seconds: float = 8.0            # after Edwin speaks, reply without the wake word
     ambient_context: bool = False             # "third person in the room": keep ~3 min of room talk in RAM only
