@@ -17,6 +17,7 @@ This guide assumes you've never installed a programming language before. Follow 
 7. [Teach Edwin your voice (and your family's)](#7-teach-edwin-your-voice)
 8. [Phones: presence, distance and "welcome home"](#8-phones-presence-distance-and-welcome-home)
 9. [VPN control: Proton VPN on the desktop, WireGuard on the laptop](#9-vpn-control)
+   - [Launching apps and games](#9b-launching-apps-and-games)
 10. [Gmail, Google Calendar and Google Sheets](#10-gmail-google-calendar-and-google-sheets)
 11. [QuickBooks Online](#11-quickbooks-online)
 12. [Talk to Edwin from anywhere: Telegram and phone alerts](#12-talk-to-edwin-from-anywhere)
@@ -338,6 +339,24 @@ Other VPN apps: use a `custom` profile with the app's own command-line tool (man
 Settings → Computers & VPN → **Minimum role**: *Owner only* (default) or *Owner and members*. Guests never can.
 
 ---
+
+## 9b. Launching apps and games
+
+Say **"Edwin, launch Steam"**, **"launch Phasmophobia"**, **"open Roblox"**, **"start Discord on the desktop"**, **"close Chrome"**, or **"is Minecraft running?"**.
+
+Edwin scans each computer for what's installed:
+- **Steam games** (all your Steam library folders, e.g. Phasmophobia) — launched through Steam
+- **Epic Games** titles — launched through the Epic launcher
+- **Microsoft Store apps** and everything in the **Start menu** and on the desktop (Roblox Player, Discord, Chrome, Spotify, Office…)
+- Mac: everything in Applications · Linux: everything in the app menu
+
+Nicknames and small typos work ("phasmo", "minecraft", "discrod"). If a name matches several apps ("Microsoft"), Edwin asks which one. New installs are picked up automatically within a few hours, or say **"Edwin, rescan my apps"**.
+
+**Where apps open:** on the computer Edwin runs on if it has a screen. If Edwin runs on your **Ubuntu server**, apps open on your desktop through its **Edwin node** (section 16) — so the desktop must be running the node. Set the default in Settings → **Computers & VPN** → *Launch apps on* (e.g. `desktop`), or name it: "launch Roblox on the laptop".
+
+**Browse and launch from the HUD:** Settings → Computers & VPN → *Apps & games* (search, filter games/apps, **Launch**, **Rescan**).
+
+**Safety:** Edwin can only start apps that the scan found — never arbitrary programs or commands. Apps start as you, not as administrator. Closing an app asks first (unsaved work would be lost). By default owners and members may launch apps; guests can't (Settings → Computers & VPN → *Who may launch/close apps*).
 
 ## 10. Gmail, Google Calendar and Google Sheets
 

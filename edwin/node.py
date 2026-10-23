@@ -190,8 +190,22 @@ def _admin_hint() -> str:
     return "Check the tunnel name matches the WireGuard app."
 
 
+_APP_INDEX = None
+
+
+def app_index():
+    global _APP_INDEX
+    if _APP_INDEX is None:
+        from .apps import AppIndex
+        _APP_INDEX = AppIndex()
+    return _APP_INDEX
+
+
 async def handle_command(vpn: VPNController, cmd: dict) -> dict:
     kind = cmd.get("action", "")
+    if kind.startswith("apps."):
+        from .apps import handle
+        return await asyncio.to_thread(handle, kind[5:], cmd.get("args") or {}, app_index())
     if kind.startswith("vpn."):
         a = cmd.get("args") or {}
         return await vpn.act(kind[4:], a.get("profile", ""), float(a.get("minutes") or 0))
@@ -217,7 +231,7 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
         try:
             async with websockets.connect(url, max_size=20_000_000, ping_interval=25) as ws:
                 await ws.send(json.dumps({"type": "node_hello", "name": cfg["name"], "system": SYSTEM,
-                                          "vpn": [p["name"] for p in vpn.profiles]}))
+                                          "vpn": [p["name"] for p in vpn.profiles], "apps": True}))
                 devices: list[dict] = []
 
                 async def scanner():

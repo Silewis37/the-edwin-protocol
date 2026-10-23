@@ -461,6 +461,7 @@ async function computers(el, st) {
     const box = h("div", { class: "integ" }, h("div", { class: "integ-name" }, c.name, h("span", { class: "pill on" }, c.where === "local" ? "This computer" : "Node online")));
     const tbl = h("table", { class: "list-table" });
     box.append(h("div", { class: "integ-desc" }, tbl));
+    box.append(appsBox(c.name));
     el.append(box);
     if (!c.vpn.length) { tbl.append(h("tr", {}, h("td", {}, c.where === "local" ? `No VPN profiles. Create ${d.node_config_path || "~/.edwin/node.json"} (see INSTALL.md → VPN).` : "No VPN profiles in this node's node.json."))); continue; }
     const res = await api(`/api/nodes/${encodeURIComponent(c.name)}/vpn`, { method: "POST", body: { action: "list" } }).catch(() => ({}));
@@ -480,7 +481,9 @@ async function computers(el, st) {
     h("p", {}, "On the other computer, install Edwin with the installer and choose “Node”, or run:"),
     h("div", { class: "copy" }, h("code", {}, `edwin node --server ${server} --token <your access token> --name laptop --ble`)),
     h("p", { class: "tiny" }, "Find your access token by running `edwin token` on this machine."),
-    h("h3", {}, "Who may switch VPNs"), fields(field("vpn_min_role", "Minimum role", "select", { options: [["owner", "Owner only"], ["member", "Owner and members"]] }),
+    h("h3", {}, "Permissions & defaults"), fields(field("vpn_min_role", "Who may switch VPNs", "select", { options: [["owner", "Owner only"], ["member", "Owner and members"]] }),
+      field("apps_min_role", "Who may launch/close apps", "select", { options: [["member", "Owner and members"], ["owner", "Owner only"]] }),
+      field("default_computer", "Launch apps on (when no computer is named)", "text", { placeholder: "automatic", help: "e.g. desktop. Automatic = this computer if it has a screen, otherwise your only node." }),
       field("node_name", "Name of this computer", "text", { placeholder: "desktop" })), saveBar());
 }
 
@@ -692,4 +695,32 @@ function deviceSection() {
   fill();
   navigator.mediaDevices?.addEventListener?.("devicechange", fill);
   return box;
+}
+
+function appsBox(computer) {
+  const out = h("div", { style: "grid-column:1/-1" });
+  const list = h("div");
+  const q = h("input", { type: "text", placeholder: "Search apps and games on " + computer + "…" });
+  const kind = h("select", {}, h("option", { value: "" }, "All"), h("option", { value: "game" }, "Games"), h("option", { value: "app" }, "Apps"));
+  const load = async (force) => {
+    list.textContent = force ? "Scanning… (first scan can take ~20 s)" : "Loading…";
+    if (force) await api(`/api/nodes/${encodeURIComponent(computer)}/apps`, { method: "POST", body: { action: "rescan" } });
+    const r = await api(`/api/nodes/${encodeURIComponent(computer)}/apps`, { method: "POST", body: { action: "list", query: q.value, kind: kind.value } });
+    list.innerHTML = "";
+    if (!r.ok) { list.textContent = r.error || "Couldn't list apps."; return; }
+    list.append(h("p", { class: "tiny" }, `${r.count} found${r.count > 300 ? " (showing 300)" : ""}`));
+    for (const a of r.apps) list.append(h("div", { class: "api-row" },
+      h("div", {}, h("span", { class: "n" }, a.name), h("span", { class: "tiny" }, `  ${a.kind} · ${a.source}`)),
+      h("button", { class: "btn small", onclick: async () => {
+        const x = await api(`/api/nodes/${encodeURIComponent(computer)}/apps`, { method: "POST", body: { action: "launch", name: a.name } });
+        toast(x.ok ? x.message : "Couldn't launch", x.error || "", x.ok ? "normal" : "high"); } }, "Launch")));
+  };
+  q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(() => load(false), 300); };
+  kind.onchange = () => load(false);
+  const det = h("details", { ontoggle: (e) => { if (e.target.open && !det.dataset.loaded) { det.dataset.loaded = 1; load(false); } } },
+    h("summary", {}, "Apps & games"),
+    h("p", { class: "tiny" }, "Say “Edwin, launch Phasmophobia” or “open Roblox on the desktop”. Edwin finds Steam and Epic games, Microsoft Store apps and everything in the Start menu."),
+    h("div", { class: "row", style: "margin:6px 0" }, q, kind, h("button", { class: "btn small", onclick: () => load(true) }, "Rescan")), list);
+  out.append(det);
+  return out;
 }

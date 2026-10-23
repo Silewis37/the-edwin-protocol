@@ -511,6 +511,19 @@ async def node_vpn(name: str, request: Request):
     return res
 
 
+@app.post("/api/nodes/{name}/apps")
+async def node_apps(name: str, request: Request):
+    authed(request)
+    b = await request.json()
+    action = b.get("action", "list")
+    if action not in ("list", "search", "launch", "rescan", "running", "close"):
+        raise HTTPException(400)
+    res = await edwin.nodes.command(name, f"apps.{action}", {k: v for k, v in b.items() if k != "action"}, timeout=120)
+    if action in ("launch", "close"):
+        edwin.db.log(f"app_{action}", {"by": "hud", "computer": name, "app": b.get("name"), "ok": res.get("ok")})
+    return res
+
+
 @app.get("/api/extras")
 async def extras(request: Request):
     authed(request)

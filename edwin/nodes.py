@@ -34,6 +34,23 @@ class NodeManager:
             out.append({"name": n, "where": "remote", "system": r.get("system"), "vpn": r.get("vpn", [])})
         return out
 
+    def local_has_desktop(self) -> bool:
+        import os
+        import platform
+        if platform.system() in ("Windows", "Darwin"):
+            return True
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+    def default_for_apps(self, requested: str = "") -> str:
+        """Pick the computer for app actions: named → setting → this machine if it has a desktop → the only node."""
+        if requested:
+            return requested
+        if self.edwin.settings.default_computer:
+            return self.edwin.settings.default_computer
+        if self.local_has_desktop() or not self.remote:
+            return self.local_name
+        return next(iter(self.remote))
+
     def find(self, name: str) -> str | None:
         n = (name or "").lower().strip()
         names = [self.local_name] + list(self.remote)

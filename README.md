@@ -32,6 +32,7 @@ Edwin listens for his name, knows who's talking, speaks back in a natural Britis
 - **Reminders** (time, repeating, or **location-based**: "when I get home…"), scheduled tasks, lists, daily journal.
 - **Protocols**: named routines — morning briefing, welcome home, departure check, evening wrap-up, diagnostics, dossier, research, reconstruct, situation report, focus, interpreter, meeting summary, clean slate, lockdown — plus your own.
 - **Presence**: GPS distance (iPhone Shortcuts / Android MacroDroid), Wi-Fi, and Bluetooth distance to your desk; zones you set in feet or miles trigger greetings, briefings and protocols.
+- **Launch apps and games** by voice: Steam (e.g. Phasmophobia), Epic, Roblox, Store apps, anything in the Start menu — on this PC or your other computers.
 - **VPN control** on your desktop (Proton VPN via WireGuard configs) and laptop (WireGuard home tunnel), with timed drops that reconnect themselves.
 - **Integrations** (each switchable from HUD, CLI or voice): weather, sports, markets, news, Wikipedia, maps, world & sky, TV, a **2,503-API public catalogue**, RapidAPI, Telegram (chat + voice notes from anywhere), **Discord bot** (anyone types “Edwin -” in your server), phone push (ntfy), Discord/Slack webhooks, email, **Gmail/Calendar/Sheets**, **QuickBooks Online** (read-only; optional invoices/estimates with approval; never moves money), Todoist, GitHub, Home Assistant, any MCP server. See **[INTEGRATIONS.md](INTEGRATIONS.md)**.
 
@@ -57,6 +58,7 @@ Edwin listens for his name, knows who's talking, speaks back in a natural Britis
 | "Track today's sales at 1,240." · "Chart sales this month." | Tracking |
 | "Watch Bitcoin every 30 minutes and tell me if it drops under 50k." | Watcher + alert |
 | "When I get home, remind me to take the trash out." | Location reminder |
+| "Launch Phasmophobia." · "Open Roblox on the desktop." · "Close Chrome." | Apps & games |
 | "Connect the desktop to Proton Switzerland." · "Drop the laptop's home VPN for 20 minutes." | VPN |
 | "Research the best mini-split brands for a 1,200 sq ft shop." | Cited research report |
 | "Make an audio overview of that." | Two-voice podcast |

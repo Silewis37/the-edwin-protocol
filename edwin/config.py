@@ -165,7 +165,9 @@ class Settings:
     rapidapi_hosts: list = field(default_factory=list)  # approved hosts, e.g. ["api-football-v1.p.rapidapi.com"]
     rapidapi_daily_cap: int = 50
     vpn_min_role: str = "owner"               # who may switch VPNs: owner | member
-    node_name: str = ""                       # name of this computer when Edwin runs locally (e.g. "desktop")
+    node_name: str = ""
+    default_computer: str = ""                # where "launch Steam" happens when no computer is named
+    apps_min_role: str = "member"             # who may launch/close apps: owner | member                       # name of this computer when Edwin runs locally (e.g. "desktop")
 
     # ── Presence ────────────────────────────────────────────────────
     presence_lan_scan: bool = True
