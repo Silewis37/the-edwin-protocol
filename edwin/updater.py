@@ -149,6 +149,8 @@ def reinstall() -> None:
         subprocess.run([py, "-m", "playwright", "install", "chromium"], check=False, capture_output=True)
     except ImportError:
         pass
+    # refresh shortcut icons (runs the NEW code, so icon changes arrive with updates)
+    subprocess.run([py, "-c", "from edwin.shortcuts import refresh; print(refresh())"], check=False, cwd=str(ROOT))
 
 
 def restart_service() -> str:

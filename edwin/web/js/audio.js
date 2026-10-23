@@ -1,5 +1,7 @@
 // Microphone capture + voice activity detection, and ordered playback of Edwin's speech.
 
+export const INTERFACE_RE = /\b1\/2\b|2x2|\binterface\b|focusrite|scarlett|behringer|\bumc\d|presonus|audient|\bmotu\b|prostudio|\bssl ?2|\bvolt\b|minifuse|steinberg|\bur22|goxlr|rodecaster/i;
+
 export class Mic {
   constructor({ onUtterance, onLevel, onSpeechStart }) {
     this.onUtterance = onUtterance;
@@ -17,7 +19,7 @@ export class Mic {
     this.playbackLevel = () => -100; // set by Player to suppress echo triggers
     this.lastUtterance = null;
     // per-device preferences (Settings → Voice → This device)
-    this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0 };
+    this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0, channel: "auto" };
   }
 
   get running() { return !!this.ctx && this.ctx.state === "running"; }
@@ -32,7 +34,11 @@ export class Mic {
   async start() {
     if (this.ctx) { await this.resume(); return; }
     const p = this.prefs;
-    const audio = { echoCancellation: p.echo, noiseSuppression: p.noise, autoGainControl: p.agc, channelCount: 1 };
+    // A specific interface input needs the raw multichannel signal: browsers' voice processing keeps only input 1.
+    const raw = p.channel && p.channel !== "auto";
+    const audio = raw
+      ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } }
+      : { echoCancellation: p.echo, noiseSuppression: p.noise, autoGainControl: p.agc };
     if (p.deviceId) audio.deviceId = { exact: p.deviceId };
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio });
@@ -44,10 +50,22 @@ export class Mic {
       } else throw e;
     }
     this.deviceLabel = this.stream.getAudioTracks()[0]?.label || "";
+    // Audio interfaces (e.g. "MIC In 1/2 (Maono ProStudio 2x2)") deliver inputs 1 and 2 as left/right. With voice
+    // processing on, browsers keep only input 1 — so in automatic mode take the raw stereo and use the louder input.
+    if (!raw && (p.channel || "auto") === "auto" && INTERFACE_RE.test(this.deviceLabel)) {
+      this.stream.getTracks().forEach((t) => t.stop());
+      const rawAudio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
+      if (audio.deviceId) rawAudio.deviceId = audio.deviceId;
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: rawAudio });
+      this.interfaceMode = true;
+    }
     this.ctx = new AudioContext();
     await this.ctx.audioWorklet.addModule("/static/js/worklet.js");
     const src = this.ctx.createMediaStreamSource(this.stream);
-    this.node = new AudioWorkletNode(this.ctx, "edwin-capture");
+    this.channels = src.channelCount;
+    this.node = new AudioWorkletNode(this.ctx, "edwin-capture", {
+      channelCount: Math.max(1, Math.min(src.channelCount || 1, 8)), channelCountMode: "explicit",
+      channelInterpretation: "discrete", processorOptions: { channel: p.channel || "auto" } });
     this.node.port.onmessage = (e) => this.frame(e.data);
     src.connect(this.node);
     // keep the graph pulling without audible output
@@ -85,14 +103,19 @@ export class Mic {
 
   frame(f) {
     let s = 0;
-    for (let i = 0; i < f.length; i++) s += f[i] * f[i];
+    for (let i = 0; i < f.length; i++) {
+      if (!Number.isFinite(f[i])) f[i] = 0;   // one bad sample must never silence the meter / VAD
+      s += f[i] * f[i];
+    }
     const db = 10 * Math.log10(s / f.length + 1e-10);
-    this.onLevel(Math.max(0, Math.min(1, (db + 60) / 50)));
+    if (!Number.isFinite(db)) return;   // never let a bad frame poison the noise floor
+    this.onLevel(Math.max(0, Math.min(1, (db + 72) / 55)));  // shows quiet interface signals too
     if (this.manual) { this.buf.push(f); return; }
     if (!this.active) return;
     // While Edwin talks, require clearly-louder speech (barge-in) to avoid hearing himself.
     const echoGuard = this.playbackLevel() > -50 ? 14 : 0;
     const sens = -(this.prefs.sensitivity || 0) * 1.5; // +5 = much more sensitive, -5 = needs louder speech
+    if (!Number.isFinite(this.noise)) this.noise = -60;
     if (!this.speaking) this.noise = db < this.noise ? db * 0.2 + this.noise * 0.8 : db * 0.01 + this.noise * 0.99;
     const thresh = Math.max(this.noise + 11 + echoGuard + sens, -58 + sens);
     if (!this.speaking) {

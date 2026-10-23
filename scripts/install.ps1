@@ -73,7 +73,7 @@ $Shell = New-Object -ComObject WScript.Shell
 function Make-Shortcut($path, $arguments, $desc, $admin = $false) {
   $lnk = $Shell.CreateShortcut($path)
   $lnk.TargetPath = $Pyw; $lnk.Arguments = $arguments; $lnk.WorkingDirectory = $Root
-  $lnk.IconLocation = "$env:SystemRoot\System32\shell32.dll,43"; $lnk.Description = $desc; $lnk.Save()
+  $lnk.IconLocation = "$Root\edwin\web\edwin.ico,0"; $lnk.Description = $desc; $lnk.Save()
   if ($admin) { $b = [IO.File]::ReadAllBytes($path); $b[0x15] = $b[0x15] -bor 0x20; [IO.File]::WriteAllBytes($path, $b) }
 }
 

@@ -468,6 +468,11 @@ def cmd_plugin(a) -> None:
             print("No such plugin.")
 
 
+def cmd_shortcuts(a) -> None:
+    from .shortcuts import refresh
+    print(refresh(create=a.create))
+
+
 def cmd_doctor(a) -> None:
     s = load_settings()
     checks = []
@@ -574,6 +579,9 @@ def main() -> None:
     pl.add_argument("action", choices=["list", "new", "install", "remove"])
     pl.add_argument("target", nargs="?")
     pl.set_defaults(fn=cmd_plugin)
+    sc = sub.add_parser("shortcuts", help="refresh the Edwin desktop/Start-menu shortcut icons")
+    sc.add_argument("--create", action="store_true", help="create the shortcuts if they're missing")
+    sc.set_defaults(fn=cmd_shortcuts)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
     su = sub.add_parser("setup", help="guided configuration wizard")
     su.add_argument("--mode", choices=["desktop", "server", "sensor"])

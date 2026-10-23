@@ -86,7 +86,7 @@ async def index(request: Request):
 async def manifest():
     return JSONResponse({"name": edwin.settings.assistant_name, "short_name": edwin.settings.assistant_name,
                          "start_url": "/", "display": "standalone", "background_color": "#02060c",
-                         "theme_color": "#02060c", "icons": [{"src": "/static/icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+                         "theme_color": "#02060c", "icons": [{"src": "/static/edwin.png", "sizes": "512x512", "type": "image/png"}]})
 
 
 app.mount("/static", StaticFiles(directory=str(WEB)), name="static")

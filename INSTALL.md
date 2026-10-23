@@ -162,6 +162,12 @@ You can also watch your **Ubuntu server** from your desktop: `edwin tray --serve
 
 Settings → **Voice** → *This device's microphone and speakers*: pick the **microphone** and the **speaker/headset** Edwin uses on this computer, press **Test microphone** (a bar shows your level) and **Test speaker**, and adjust **Listening sensitivity** (lower it if TV or music triggers him, raise it if he misses quiet speech). Echo cancellation, noise suppression and automatic gain can be switched here too. These are saved per computer/browser, so your desktop and laptop can use different mics. If the chosen mic is unplugged, Edwin falls back to the default and tells you.
 
+**Audio interfaces (Maono ProStudio, Focusrite Scarlett, Behringer UMC…).** These show up as one stereo device ("MIC In 1/2") with input 1 on the left and input 2 on the right. Browsers' voice processing keeps only input 1, so a mic on input 2 sounds silent. Edwin detects interfaces and, on **Automatic**, listens to whichever input is louder. You can also pick **Audio interface input → Input 1 / Input 2 / Mix** yourself.
+
+**The bar doesn't move but push-to-talk works.** Update to 1.2.3 or later. Older versions had a capture bug that made the level meter and wake-word detection ignore every microphone.
+
+**Desktop icon.** Updates refresh the Edwin shortcut to the blue arc-reactor icon automatically. To do it by hand, run `.venv\Scripts\edwin shortcuts` (add `--create` to make a missing desktop/Start-menu shortcut).
+
 ### If Edwin's window closes or he won't start
 
 Double-click **`Start-Edwin (debug).bat`** in the Edwin folder. It runs him in a visible window that stays open and shows any error. Every start is also logged to `data\edwin.log` (tray → View log). If a library is missing, run `Install-Edwin.bat` again — it repairs the installation.

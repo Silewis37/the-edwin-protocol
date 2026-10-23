@@ -1,7 +1,7 @@
 // Settings overlay: every option, every integration, people & voices, presence, VPN, protocols.
 import { $, $$, h, api, toast, copyText, timeAgo } from "./ui.js";
 import { md, esc } from "./md.js";
-import { listDevices } from "./audio.js";
+import { listDevices, INTERFACE_RE } from "./audio.js";
 
 let C = null;          // app context
 let draft = {};        // pending settings changes
@@ -659,6 +659,13 @@ function deviceSection() {
       .map((d) => h("option", { value: d.deviceId, selected: d.deviceId === (C.LS.get("speakerId", "")) }, d.label || "Speaker")));
     if (!outputs.length) spkSel.disabled = true;
   };
+  const checkIface = () => {
+    const label = micSel.selectedOptions[0]?.textContent || "";
+    ifaceHint.textContent = INTERFACE_RE.test(label) && (prefs.channel || "auto") === "auto"
+      ? "This looks like an audio interface — Edwin listens to whichever input is louder (1 or 2). You can pin a specific input below." : "";
+  };
+  micSel.addEventListener("change", checkIface);
+  setTimeout(checkIface, 1500);
   micSel.onchange = async () => { prefs.deviceId = micSel.value; await save(); toast("Microphone changed", micSel.selectedOptions[0].textContent); };
   spkSel.onchange = async () => {
     C.LS.set("speakerId", spkSel.value);
@@ -666,6 +673,10 @@ function deviceSection() {
     const ok = await C.player.setSink(spkSel.value);
     toast(ok || !spkSel.value ? "Speaker changed" : "This browser can't choose speakers", ok || !spkSel.value ? spkSel.selectedOptions[0].textContent : "Use Chrome or Edge, or change the default in your system sound settings.");
   };
+  const chanSel = h("select", { "aria-label": "Interface input", onchange: async (e) => { prefs.channel = e.target.value; await save(); toast("Input changed", e.target.selectedOptions[0].textContent); } },
+    ...[["auto", "Automatic (recommended)"], ["1", "Input 1 only (left)"], ["2", "Input 2 only (right)"], ["mix", "Mix inputs 1 + 2"]]
+      .map(([v, l]) => h("option", { value: v, selected: (prefs.channel || "auto") === v }, l)));
+  const ifaceHint = h("p", { class: "tiny" });
   const sw = (key, label) => h("label", { class: "switch" }, h("input", { type: "checkbox", checked: prefs[key], onchange: async (e) => { prefs[key] = e.target.checked; await save(); } }), label);
   const sens = h("input", { type: "range", min: -5, max: 5, step: 1, value: prefs.sensitivity || 0, style: "width:100%", "aria-label": "Sensitivity",
     oninput: (e) => { prefs.sensitivity = Number(e.target.value); save(false); } });
@@ -673,7 +684,7 @@ function deviceSection() {
   const testBtn = h("button", { class: "btn small", onclick: async () => {
     if (testing) { clearInterval(testing); testing = null; testBtn.textContent = "Test microphone"; if (C.micMode() === "off") C.mic.stop(); return; }
     try { await C.mic.start(); } catch { status.textContent = "Microphone blocked — allow it in the browser (padlock icon in the address bar)."; return; }
-    status.textContent = `Listening on: ${C.mic.deviceLabel || "default microphone"}. Speak — the bar should jump.`;
+    status.textContent = `Listening on: ${C.mic.deviceLabel || "default microphone"}${C.mic.channels > 1 ? ` (${C.mic.channels} channels)` : ""}. Speak — the bar should jump.`;
     const orig = C.mic.onLevel;
     testBtn.textContent = "Stop test";
     let lv = 0; C.mic.onLevel = (v) => { lv = v; orig(v); };
@@ -685,7 +696,10 @@ function deviceSection() {
     h("p", { class: "tiny" }, "Saved per device and browser — each computer or phone can use a different mic. Edwin on a server uses whichever mic the device you're on has."),
     h("div", { class: "fields" },
       h("div", { class: "field" }, h("label", {}, "Microphone"), micSel),
-      h("div", { class: "field" }, h("label", {}, "Speaker / headset for Edwin's voice"), spkSel)),
+      h("div", { class: "field" }, h("label", {}, "Speaker / headset for Edwin's voice"), spkSel),
+      h("div", { class: "field" }, h("label", {}, "Audio interface input"), chanSel,
+        h("div", { class: "help" }, "For 2-input interfaces (Maono, Focusrite, Behringer…): choose the input your mic is plugged into. Choosing Input 1 or 2 turns off the browser's echo/noise processing, which only listens to input 1."))),
+    ifaceHint,
     h("div", { class: "row", style: "margin-top:10px;flex-wrap:wrap" }, testBtn, playBtn, h("button", { class: "link", onclick: fill }, "Refresh list")),
     meter, status,
     h("div", { class: "fields", style: "margin-top:12px" },

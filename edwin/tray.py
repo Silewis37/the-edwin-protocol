@@ -20,6 +20,14 @@ COLORS = {"ok": (143, 227, 255), "starting": (255, 181, 71), "down": (255, 90, 7
 
 
 def make_icon(state: str, size: int = 64):
+    """Arc-reactor icon. Small sizes are drawn large and scaled down so the rings stay smooth."""
+    from PIL import Image
+    if size < 256:
+        return _draw_icon(state, 512).resize((size, size), Image.LANCZOS)
+    return _draw_icon(state, size)
+
+
+def _draw_icon(state: str, size: int):
     from PIL import Image, ImageDraw
     c = COLORS.get(state, COLORS["down"])
     im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
