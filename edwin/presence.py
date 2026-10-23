@@ -73,10 +73,10 @@ class LanScanner:
             return await self._mac_present(host)
         return await self._ping(host)
 
-    async def _ping(self, host: str) -> bool:
+    async def _ping(self, host: str, quick: bool = False) -> bool:
         if not shutil.which("ping"):
             return False
-        flags = ["-n", "1", "-w", "1000"] if platform.system() == "Windows" else ["-c", "1", "-W", "1"]
+        flags = ["-n", "1", "-w", "400" if quick else "1000"] if platform.system() == "Windows" else ["-c", "1", "-W", "1"]
         try:
             p = await asyncio.create_subprocess_exec("ping", *flags, host, stdout=asyncio.subprocess.DEVNULL,
                                                      stderr=asyncio.subprocess.DEVNULL)
@@ -84,7 +84,37 @@ class LanScanner:
         except Exception:
             return False
 
+    _last_sweep = 0.0
+
+    async def _sweep(self) -> None:
+        """Ping every address on the home /24 once (at most every 2 min) so the ARP table lists every phone."""
+        if time.time() - LanScanner._last_sweep < 120:
+            return
+        LanScanner._last_sweep = time.time()
+        from .app import network_address
+        ip = network_address()
+        if not ip or ip.startswith("100."):
+            import socket
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+                    so.connect(("10.255.255.255", 1)); ip = so.getsockname()[0]
+            except Exception:
+                return
+        prefix = ip.rsplit(".", 1)[0]
+        sem = asyncio.Semaphore(48)
+
+        async def one(n: int):
+            async with sem:
+                await self._ping(f"{prefix}.{n}", quick=True)
+        await asyncio.gather(*(one(n) for n in range(1, 255)))
+
     async def _mac_present(self, mac: str) -> bool:
+        if await self._arp_has(mac):
+            return True
+        await self._sweep()
+        return await self._arp_has(mac)
+
+    async def _arp_has(self, mac: str) -> bool:
         mac = mac.lower().replace("-", ":")
         for cmd in (["ip", "neigh"], ["arp", "-a"]):
             if not shutil.which(cmd[0]):
@@ -108,6 +138,7 @@ class BleScanner:
     def __init__(self):
         self.available = True
         self.error = ""
+        self.failed_at = 0.0   # retry a minute after Bluetooth was off / missing
 
     async def scan(self, seconds: float = 5.0) -> list[dict]:
         try:
@@ -136,8 +167,13 @@ class BleScanner:
                 await asyncio.sleep(seconds)
         except Exception as ex:
             self.available = False
-            self.error = f"Bluetooth unavailable: {ex}"
+            self.failed_at = time.time()
+            self.error = ("Bluetooth is off or this computer has no Bluetooth radio — turn it on in Windows Settings → "
+                          "Bluetooth & devices (and check Airplane mode). Edwin retries every minute."
+                          if "power" in str(ex).lower() else f"Bluetooth unavailable: {ex}")
             return []
+        self.available = True
+        self.error = ""
         out = []
         for r in found.values():
             vals = sorted(r["rssi"])
@@ -146,13 +182,18 @@ class BleScanner:
         return sorted(out, key=lambda x: -x["rssi"])
 
 
+def _norm_name(n: str) -> str:
+    # iPhones name themselves with a curly apostrophe (Samuel’s iPhone); people type a straight one
+    return " ".join(n.replace("\u2019", "'").replace("\u2018", "'").lower().split())
+
+
 def match_ble(device: dict, sightings: list[dict]) -> dict | None:
-    key = (device.get("ble_id") or "").strip().lower()
-    name = (device.get("ble_name") or "").strip().lower()
+    key = (device.get("ble_id") or "").strip().lower().replace("-", ":")
+    name = _norm_name(device.get("ble_name") or "")
     for s in sightings:
-        if key and (s["address"].lower() == key or (s.get("ibeacon") or "").lower() == key):
+        if key and (s["address"].lower().replace("-", ":") == key or (s.get("ibeacon") or "").lower() == key.replace(":", "-")):
             return s
-        if name and s.get("name") and name == s["name"].strip().lower():
+        if name and s.get("name") and name == _norm_name(s["name"]):
             return s
     return None
 
@@ -394,7 +435,7 @@ class PresenceEngine:
                         if d["lan_host"] and await self.lan.seen(d["lan_host"]):
                             d["state"]["lan_ts"] = time.time()
                         await self._evaluate(d)
-                if s.presence_ble_scan and self.ble.available:
+                if s.presence_ble_scan and (self.ble.available or time.time() - self.ble.failed_at > 60):
                     await self._apply_ble(await self.ble.scan(5))
             except Exception:
                 log.exception("presence loop")

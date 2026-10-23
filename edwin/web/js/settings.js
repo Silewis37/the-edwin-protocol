@@ -238,6 +238,14 @@ async function presence(el, st) {
   const units = S().units;
   const toDisp = (m) => units === "imperial" ? (m >= 1609 ? `${(m / 1609.34).toFixed(2)} mi` : `${Math.round(m * 3.281)} ft`) : (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${m} m`);
   el.append(...head("Presence", "Edwin knows where your phones are: GPS distance from home, Wi-Fi at home, and Bluetooth distance to this computer. Zones you define trigger greetings, protocols and reminders."));
+  if (d.link_problem) el.append(h("div", { class: "integ", style: "border-color:var(--warn,#ffb547)" },
+    h("p", {}, "⚠ ", d.link_problem),
+    h("p", { class: "tiny" }, "Other devices still need the access token to use Edwin, so this is safe. When Windows asks, allow Python on Private networks."),
+    h("button", { class: "btn primary small", onclick: async () => {
+      await api("/api/settings", { method: "POST", body: { host: "0.0.0.0" } });
+      await api("/api/shutdown", { method: "POST" });
+      toast("Restarting Edwin…", "Reopen him from the tray icon in a few seconds; the phone links will then use this computer's network address.");
+    } }, "Let phones connect")));
   for (const dev of d.devices) el.append(deviceCard(dev, d.public_url, toDisp, units));
   const name = h("input", { placeholder: "e.g. My iPhone" });
   const kind = h("select", {}, ...["iphone", "android", "watch", "tag", "other"].map((k) => h("option", { value: k }, k)));
@@ -303,10 +311,12 @@ async function saveZones(dev, zones) { await api("/api/presence/devices", { meth
 function fieldsInline(dev) {
   const lan = h("input", { value: dev.lan_host || "", placeholder: "192.168.1.42 or phone hostname or MAC" });
   const bid = h("input", { value: dev.ble_id || "", placeholder: "Bluetooth address or iBeacon UUID" });
+  const seen = st.lan_ts ? `Wi-Fi: last seen ${Math.round((Date.now() / 1000 - st.lan_ts) / 60)} min ago` : "Wi-Fi: not seen yet";
   const bname = h("input", { value: dev.ble_name || "", placeholder: "Bluetooth name (e.g. Pixel 8)" });
   return h("div", {}, h("div", { class: "fields" },
     h("div", { class: "field" }, h("label", {}, "Wi-Fi address"), lan, h("div", { class: "help" }, "Give the phone a reserved IP in your router, and turn off ‘private/rotating address’ for your home Wi-Fi on the phone.")),
-    h("div", { class: "field" }, h("label", {}, "Bluetooth ID"), bid),
+    h("div", { class: "field" }, h("label", {}, "Bluetooth ID"), bid,
+      dev.kind === "iphone" ? h("div", { class: "help" }, "iPhones broadcast a random address that changes every few minutes, so the Bluetooth address from the iPhone's settings never matches. Leave this blank and use the name, paired to this computer — or rely on Wi-Fi + GPS.") : ""),
     h("div", { class: "field" }, h("label", {}, "…or Bluetooth name"), bname)),
     h("button", { class: "btn small", style: "margin-top:8px", onclick: async () => { await api("/api/presence/devices", { method: "POST", body: { name: dev.name, lan_host: lan.value.trim(), ble_id: bid.value.trim(), ble_name: bname.value.trim() } }); toast("Saved"); } }, "Save identity"));
 }

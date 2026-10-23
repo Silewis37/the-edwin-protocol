@@ -1,3 +1,3 @@
 """Edwin — a personal J.A.R.V.I.S.-style assistant powered by Claude."""
 
-__version__ = "1.2.4"
+__version__ = "1.2.5"

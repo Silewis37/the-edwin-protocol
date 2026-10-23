@@ -306,6 +306,7 @@ async def tts_preview(request: Request):
 async def presence(request: Request):
     authed(request)
     return {"devices": edwin.presence.summary(), "public_url": edwin.public_url(),
+            "link_problem": edwin.phone_link_problem(),
             "ble": {"available": edwin.presence.ble.available, "error": edwin.presence.ble.error}}
 
 

@@ -126,8 +126,19 @@ class Edwin:
     def public_url(self) -> str:
         if self.settings.public_base_url:
             return self.settings.public_base_url.rstrip("/")
-        host = self.settings.host if self.settings.host not in ("0.0.0.0", "::") else "localhost"
+        host = self.settings.host
+        if host in ("0.0.0.0", "::"):
+            host = network_address() or "localhost"
         return f"http://{host}:{self.settings.port}"
+
+    def phone_link_problem(self) -> str:
+        """Why a phone can't reach public_url(), or '' when it should be able to."""
+        if self.settings.public_base_url:
+            return ""
+        if self.settings.host in ("127.0.0.1", "localhost", "::1"):
+            return ("Edwin only accepts connections from this computer, so your phone can't use this link. "
+                    "Click 'Let phones connect' below (or Settings → Advanced → Host = 0.0.0.0) and restart Edwin.")
+        return ""
 
     async def geocode(self, name: str) -> tuple[float, float, str]:
         cache = self.db.kv_get("geocache", {})
@@ -324,3 +335,23 @@ class Edwin:
             "tools_active": len(self.tools.active()),
             "plugins": {p["id"]: p["status"] + (f" ({p['error']})" if p.get("error") else "") for p in self.plugins.list()},
         }
+
+
+def network_address() -> str:
+    """This machine's Tailscale address if it has one (works away from home), otherwise its home-network IP."""
+    import socket
+    try:
+        import psutil
+        for addrs in psutil.net_if_addrs().values():
+            for a in addrs:
+                if a.family == socket.AF_INET and a.address.startswith("100.") and 64 <= int(a.address.split(".")[1]) <= 127:
+                    return a.address
+    except Exception:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as so:
+            so.connect(("10.255.255.255", 1))
+            ip = so.getsockname()[0]
+            return "" if ip.startswith("127.") else ip
+    except Exception:
+        return ""
