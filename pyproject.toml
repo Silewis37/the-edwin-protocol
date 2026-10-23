@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "edwin"
-version = "1.2.5"
+version = "1.2.6"
 description = "Edwin — a personal J.A.R.V.I.S.-style AI assistant powered by Claude"
 requires-python = ">=3.10"
 dependencies = [
