@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 import uuid
 from datetime import datetime
@@ -17,6 +18,8 @@ import anthropic
 
 from . import prompts
 from .sessions import prepare_for_api, transcript_text
+
+log = logging.getLogger("edwin.agent")
 from .tools.base import Person, ToolContext, ToolResult, call_handler
 
 if TYPE_CHECKING:
@@ -180,6 +183,7 @@ class Agent:
         effort = "high" if deep else s.effort
         final_texts: list[str] = []
         pending_tool_uses: list[dict] = []
+        drop_thinking = False
 
         try:
             for step in range(MAX_STEPS):
@@ -195,11 +199,19 @@ class Agent:
                     tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}} if tools[-1].get("input_schema") else tools[-1]
                 params: dict[str, Any] = dict(
                     model=model, max_tokens=s.max_tokens, system=system,
-                    messages=prepare_for_api(history), tools=tools,
+                    messages=prepare_for_api(history, keep_thinking=not drop_thinking), tools=tools,
                     output_config={"effort": effort},
                     cache_control={"type": "ephemeral"},  # automatic caching of the growing conversation
                 )
-                message = await self._stream_once(params, sid, turn_id, on_text)
+                try:
+                    message = await self._stream_once(params, sid, turn_id, on_text)
+                except anthropic.BadRequestError as bx:
+                    # A thinking signature no longer matches its conversation: resend without thinking blocks.
+                    if not drop_thinking and ("signature" in str(bx) or "thinking" in str(bx)):
+                        drop_thinking = True
+                        log.info("retrying without earlier thinking blocks: %s", _short(str(bx)))
+                        continue
+                    raise
                 assistant_content = [_dump_block(b) for b in message.content]
                 history.append({"role": "assistant", "content": assistant_content})
                 e.sessions.append(sid, "assistant", assistant_content, speaker=s.assistant_name)

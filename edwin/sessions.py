@@ -125,9 +125,39 @@ def transcript_text(rows: list[dict], limit: int = 120_000) -> str:
     return text[-limit:]
 
 
-def prepare_for_api(history: list[dict]) -> list[dict]:
-    """Drop bulky images from older turns so screenshots don't pile up in context."""
+THINKING = ("thinking", "redacted_thinking")
+
+
+def _is_real_user(m: dict) -> bool:
+    c = m.get("content")
+    if m.get("role") != "user":
+        return False
+    if isinstance(c, str):
+        return True
+    return any(b.get("type") != "tool_result" for b in c)
+
+
+def strip_thinking(h: list[dict], keep_current_turn: bool = True) -> None:
+    """Thinking blocks carry a signature bound to the exact request they came from. Once earlier history changes
+    (compaction, a model switch, an archived/retried message) the API rejects them. They are only needed inside
+    the current tool loop, so drop them from every earlier turn (or from all turns when keep_current_turn=False)."""
+    start = len(h)
+    if keep_current_turn:
+        for i in range(len(h) - 1, -1, -1):
+            if _is_real_user(h[i]):
+                start = i
+                break
+    for i, m in enumerate(h):
+        if i >= start or m.get("role") != "assistant" or not isinstance(m.get("content"), list):
+            continue
+        kept = [b for b in m["content"] if b.get("type") not in THINKING]
+        m["content"] = kept or [{"type": "text", "text": "(no reply)"}]
+
+
+def prepare_for_api(history: list[dict], keep_thinking: bool = True) -> list[dict]:
+    """Drop bulky images from older turns so screenshots don't pile up in context, and stale thinking blocks."""
     h = copy.deepcopy(history)
+    strip_thinking(h, keep_current_turn=keep_thinking)
     user_turns = [i for i, m in enumerate(h) if m["role"] == "user"]
     keep_from = user_turns[-IMAGE_KEEP_TURNS * 3] if len(user_turns) > IMAGE_KEEP_TURNS * 3 else 0
     for i, m in enumerate(h[:keep_from]):
