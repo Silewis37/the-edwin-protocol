@@ -30,7 +30,7 @@ const player = new Player({
   onStart: () => { S.speaking = true; setVisual(); },
   onIdle: () => {
     const was = S.speaking; S.speaking = false; setVisual();
-    if (was) send({ type: "speech_done" });
+    if (was) { mic.quietUntil = performance.now() + 900; send({ type: "speech_done" }); }   // let the room's echo die down
     if (player.gain) player.gain.gain.value = 1;
   },
 });
@@ -40,6 +40,7 @@ const mic = new Mic({
   onSpeechStart: () => { if (S.speaking && player.gain) player.gain.gain.value = 0.25; },
 });
 mic.playbackLevel = () => player.level();
+mic.isPlaying = () => player.playing || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
 mic.prefs = { ...mic.prefs, ...LS.get("micPrefs", {}) };
 mic.onFallback = () => toast("Microphone not found", "Your chosen microphone isn't connected, so the default one is being used. Change it in Settings → Voice.", "high", 9000);
 player.sinkId = LS.get("speakerId", "");

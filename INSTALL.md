@@ -164,6 +164,12 @@ Settings → **Voice** → *This device's microphone and speakers*: pick the **m
 
 **Audio interfaces (Maono ProStudio, Focusrite Scarlett, Behringer UMC…).** These show up as one stereo device ("MIC In 1/2") with input 1 on the left and input 2 on the right. Browsers' voice processing keeps only input 1, so a mic on input 2 sounds silent. Edwin detects interfaces and, on **Automatic**, listens to whichever input is louder. You can also pick **Audio interface input → Input 1 / Input 2 / Mix** yourself.
 
+**Edwin hears himself through speakers (talks to himself, or replies to his own words).** Interface inputs 2, Mix and Automatic use the raw signal, so the browser can't cancel Edwin's voice. Since 1.2.12 Edwin handles this himself:
+- *Settings → Voice → While Edwin is speaking* = **Automatic**: he stops listening while he talks, plus a moment afterwards for the room echo, whenever echo cancellation is off. Interrupt him with the Stop button, a click on the reactor, or push-to-talk.
+- He also ignores anything he hears that matches what he just said.
+- If your mic is on **Input 1**, choose *Audio interface input → Input 1*: that keeps the browser's echo cancellation, so you can still interrupt him by voice.
+- Headphones avoid the problem entirely. Then choose **Keep listening**.
+
 **The bar doesn't move but push-to-talk works.** Update to 1.2.3 or later. Older versions had a capture bug that made the level meter and wake-word detection ignore every microphone.
 
 **Desktop icon.** Updates refresh the Edwin shortcut to the blue arc-reactor icon automatically. To do it by hand, run `.venv\Scripts\edwin shortcuts` (add `--create` to make a missing desktop/Start-menu shortcut).

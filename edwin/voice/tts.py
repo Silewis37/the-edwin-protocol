@@ -158,6 +158,10 @@ class SpeechStream:
     async def _enqueue(self, text: str) -> None:
         t = speakable(text)
         if t:
+            try:
+                self.edwin.voice.record_spoken(self.client_id, t)
+            except Exception:
+                pass
             self.first = False
             await self.queue.put(t)
 

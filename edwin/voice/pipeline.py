@@ -46,6 +46,32 @@ class VoicePipeline:
         self.edwin = edwin
         self.streams: dict[str, SpeechStream] = {}   # client_id → active speech
         self.ambient: list[tuple[float, str, str]] = []  # recent room talk (memory only, opt-in)
+        self.spoken: dict[str, list[tuple[float, str]]] = {}  # client_id → what Edwin recently said aloud
+
+    # ── self-echo guard ─────────────────────────────────────────────
+    def record_spoken(self, client_id: str, text: str) -> None:
+        now = time.time()
+        lst = [x for x in self.spoken.get(client_id, []) if now - x[0] < 60]
+        lst.append((now, text))
+        self.spoken[client_id] = lst[-30:]
+
+    def is_echo(self, client_id: str, heard: str) -> bool:
+        """Did the mic just pick up Edwin's own voice from the speakers?"""
+        import difflib
+        recent = [t for ts, t in self.spoken.get(client_id, []) if time.time() - ts < 45]
+        if not recent or not heard:
+            return False
+        words = lambda x: re.findall(r"[a-z0-9']+", x.lower().replace("\u2019", "'"))
+        h = words(heard)
+        if not h:
+            return False
+        said = words(" ".join(recent))
+        if len(h) <= 3:   # "sir", "yes sir": only right after he spoke, and every word must be his
+            just = any(time.time() - ts < 8 for ts, _ in self.spoken.get(client_id, []))
+            return just and all(w in said for w in h)
+        m = difflib.SequenceMatcher(None, h, said, autojunk=False)
+        matched = sum(b.size for b in m.get_matching_blocks())
+        return matched / len(h) >= 0.6
 
     def stop_speaking(self, client_id: str) -> None:
         st = self.streams.pop(client_id, None)
@@ -86,6 +112,10 @@ class VoicePipeline:
             e.hub.broadcast_nowait({"type": "settings"})
             return
         text = (text or "").strip()
+        if mode not in ("ptt", "dictate", "meeting") and self.is_echo(client.id, text):
+            log.info("ignored my own voice: %r", text[:80])
+            await e.hub.emit({"type": "heard", "text": "", "echo": True}, client_id=client.id)
+            return
         if mode == "dictate":
             await e.hub.emit({"type": "dictation", "text": text, "speaker": person.name}, client_id=client.id)
             return
@@ -133,6 +163,8 @@ class VoicePipeline:
                           source: str = "text") -> None:
         e = self.edwin
         s = e.settings
+        if source == "voice" and mode in ("wake", "open") and self.is_echo(client.id, text):
+            return   # browser speech recognition heard Edwin through the speakers
         follow = time.time() < getattr(client, "follow_up_until", 0)
         # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
         bare = wake_match(text, s.wake_word)[1] if source == "voice" else text

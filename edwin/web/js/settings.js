@@ -687,6 +687,16 @@ function deviceSection() {
     ...[["auto", "Automatic (recommended)"], ["1", "Input 1 only (left)"], ["2", "Input 2 only (right)"], ["mix", "Mix inputs 1 + 2"]]
       .map(([v, l]) => h("option", { value: v, selected: (prefs.channel || "auto") === v }, l)));
   const ifaceHint = h("p", { class: "tiny" });
+  const duplexSel = h("select", { "aria-label": "While Edwin is speaking", onchange: async (e) => { prefs.duplex = e.target.value; await save(false); C.mic.prefs.duplex = e.target.value; showEcho(); } },
+    ...[["auto", "Automatic: stop listening if echo isn't cancelled (recommended)"], ["half", "Don't listen while he talks (speakers)"], ["full", "Keep listening, so I can interrupt by voice (headphones)"]]
+      .map(([v, l]) => h("option", { value: v, selected: (prefs.duplex || "auto") === v }, l)));
+  const echoLine = h("p", { class: "tiny" });
+  const showEcho = () => {
+    if (!C.mic.stream) { echoLine.textContent = ""; return; }
+    echoLine.textContent = (C.mic.echoCancelled ? "✓ Echo cancellation is active on this mic." : "Echo cancellation is OFF on this mic (raw interface input).") +
+      (C.mic.halfDuplex ? " Edwin stops listening while he talks, so he won't hear himself." : " Edwin keeps listening while he talks — use headphones to avoid him hearing himself.");
+  };
+  setTimeout(showEcho, 1500);
   const sw = (key, label) => h("label", { class: "switch" }, h("input", { type: "checkbox", checked: prefs[key], onchange: async (e) => { prefs[key] = e.target.checked; await save(); } }), label);
   const sens = h("input", { type: "range", min: -5, max: 5, step: 1, value: prefs.sensitivity || 0, style: "width:100%", "aria-label": "Sensitivity",
     oninput: (e) => { prefs.sensitivity = Number(e.target.value); save(false); } });
@@ -695,6 +705,7 @@ function deviceSection() {
     if (testing) { clearInterval(testing); testing = null; testBtn.textContent = "Test microphone"; if (C.micMode() === "off") C.mic.stop(); return; }
     try { await C.mic.start(); } catch { status.textContent = "Microphone blocked — allow it in the browser (padlock icon in the address bar)."; return; }
     status.textContent = `Listening on: ${C.mic.deviceLabel || "default microphone"}${C.mic.channels > 1 ? ` (${C.mic.channels} channels)` : ""}. Speak — the bar should jump.`;
+    showEcho();
     const orig = C.mic.onLevel;
     testBtn.textContent = "Stop test";
     let lv = 0; C.mic.onLevel = (v) => { lv = v; orig(v); };
@@ -708,8 +719,10 @@ function deviceSection() {
       h("div", { class: "field" }, h("label", {}, "Microphone"), micSel),
       h("div", { class: "field" }, h("label", {}, "Speaker / headset for Edwin's voice"), spkSel),
       h("div", { class: "field" }, h("label", {}, "Audio interface input"), chanSel,
-        h("div", { class: "help" }, "For 2-input interfaces (Maono, Focusrite, Behringer…): choose the input your mic is plugged into. Choosing Input 1 or 2 turns off the browser's echo/noise processing, which only listens to input 1."))),
-    ifaceHint,
+        h("div", { class: "help" }, "For 2-input interfaces (Maono, Focusrite, Behringer…): choose the input your mic is plugged into. Input 1 keeps echo cancellation. Input 2, Mix and Automatic need the raw signal, so the browser can't cancel Edwin's voice — the setting below handles that.")),
+      h("div", { class: "field" }, h("label", {}, "While Edwin is speaking"), duplexSel,
+        h("div", { class: "help" }, "With speakers and no echo cancellation, Edwin hears himself. \"Don't listen\" prevents that; interrupt him with the Stop button, the reactor or push-to-talk. Choose \"Keep listening\" only with headphones."))),
+    ifaceHint, echoLine,
     h("div", { class: "row", style: "margin-top:10px;flex-wrap:wrap" }, testBtn, playBtn, h("button", { class: "link", onclick: fill }, "Refresh list")),
     meter, status,
     h("div", { class: "fields", style: "margin-top:12px" },

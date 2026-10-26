@@ -19,10 +19,24 @@ export class Mic {
     this.playbackLevel = () => -100; // set by Player to suppress echo triggers
     this.lastUtterance = null;
     // per-device preferences (Settings → Voice → This device)
-    this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0, channel: "auto" };
+    this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0, channel: "auto", duplex: "auto" };
+    this.isPlaying = () => false;   // set by the app: is Edwin's voice coming out of the speakers?
+    this.quietUntil = 0;            // ignore the room until then (echo tail after Edwin stops talking)
   }
 
   get running() { return !!this.ctx && this.ctx.state === "running"; }
+
+  // Is the browser actually cancelling echo on this mic? (Off for interface inputs 2/mix and when switched off.)
+  get echoCancelled() {
+    const t = this.stream?.getAudioTracks()[0];
+    try { return !!t && t.getSettings().echoCancellation === true; } catch { return false; }
+  }
+
+  // Stop listening while Edwin talks? "half" always, "full" never, "auto" when echo isn't being cancelled.
+  get halfDuplex() {
+    const d = this.prefs.duplex || "auto";
+    return d === "half" || (d === "auto" && !this.echoCancelled);
+  }
 
   // Browsers start audio "suspended" until the page gets a click/keypress. Call on any user gesture.
   async resume() {
@@ -35,7 +49,7 @@ export class Mic {
     if (this.ctx) { await this.resume(); return; }
     const p = this.prefs;
     // A specific interface input needs the raw multichannel signal: browsers' voice processing keeps only input 1.
-    const raw = p.channel && p.channel !== "auto";
+    const raw = p.channel === "2" || p.channel === "mix";   // input 1 keeps echo cancellation (browsers keep input 1)
     const audio = raw
       ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } }
       : { echoCancellation: p.echo, noiseSuppression: p.noise, autoGainControl: p.agc };
@@ -112,6 +126,12 @@ export class Mic {
     this.onLevel(Math.max(0, Math.min(1, (db + 72) / 55)));  // shows quiet interface signals too
     if (this.manual) { this.buf.push(f); return; }
     if (!this.active) return;
+    if (this.halfDuplex && (this.isPlaying() || performance.now() < this.quietUntil)) {
+      // Edwin is talking through speakers without echo cancellation: anything heard now is mostly himself.
+      if (this.speaking) { this.speaking = false; this.loud = 0; this.buf = []; }
+      this.pre = [];
+      return;
+    }
     // While Edwin talks, require clearly-louder speech (barge-in) to avoid hearing himself.
     const echoGuard = this.playbackLevel() > -50 ? 14 : 0;
     const sens = -(this.prefs.sensitivity || 0) * 1.5; // +5 = much more sensitive, -5 = needs louder speech
