@@ -2,6 +2,141 @@
 
 export const INTERFACE_RE = /\b1\/2\b|2x2|\binterface\b|focusrite|scarlett|behringer|\bumc\d|presonus|audient|\bmotu\b|prostudio|\bssl ?2|\bvolt\b|minifuse|steinberg|\bur22|goxlr|rodecaster/i;
 
+// Double-clap detector. Claps are sharp (energy jumps within ~5 ms) and short (gone within ~120 ms); two of them
+// 0.18–0.8 s apart, with quiet around them, is very unlike speech, music or TV. "Train my claps" measures the
+// user's own claps and tightens these limits around them.
+const CLAP_DEFAULTS = { rise: 22, minPeak: -42, minGap: 180, maxGap: 800, decayMax: 140, ringDrop: 9 };
+
+export class ClapDetector {
+  constructor(onDouble) {
+    this.onDouble = onDouble;
+    this.p = { ...CLAP_DEFAULTS };
+    this.profileRef = null;
+    this.floor = -65;          // background level (dB), tracked slowly
+    this.prev = -100;          // previous 5 ms block level
+    this.t = 0;                // time in ms
+    this.claps = [];           // onset times of recent valid claps
+    this.cand = null;          // clap being checked
+    this.lastLoud = -1e9;      // last time anything was clearly above the floor
+    this.loudStart = -1e9;     // start of the current loud run
+    this.prevLoudEnd = -1e9;   // end of the loud run before it
+    this.cool = 0;
+    this.sens = 0;             // -5 … +5 (from the listening-sensitivity slider)
+    this.training = null;      // list of measured claps while training
+    this.onTrainClap = null;
+  }
+  setProfile(prof) {
+    this.profileRef = prof || null;
+    this.p = { ...CLAP_DEFAULTS, ...(prof || {}) };
+  }
+  feed(f) {
+    for (let o = 0; o + 80 <= f.length; o += 80) {          // 5 ms blocks at 16 kHz
+      let s = 0;
+      for (let i = o; i < o + 80; i++) s += f[i] * f[i];
+      this.block(10 * Math.log10(s / 80 + 1e-12));
+      this.t += 5;
+    }
+  }
+  block(db) {
+    const t = this.t, tr = !!this.training;
+    // while training, accept anything clap-like so we can measure it
+    const P = tr ? { rise: 10, minPeak: -60, ringDrop: 99, decayMax: 220 } : this.p;
+    const rise = P.rise - this.sens;
+    if (this.cand) {
+      const c = this.cand;
+      c.peak = Math.max(c.peak, db);
+      const age = t - c.at;
+      if (age === 5) c.second = db;                       // a clap still rings 5–10 ms in; a key click is gone
+      if (age >= 10 && c.second !== undefined && c.peak - c.second > P.ringDrop) {
+        this.cand = null; this.markLoud(t); this.prev = db; return;
+      }
+      if (age >= 25 && db < c.peak - 16) {                // decayed fast → it was a clap
+        this.cand = null;
+        if (tr) {
+          this.training.push({ at: c.at, rise: c.peak - c.floor, peak: c.peak, decay: age,
+                               drop5: c.second !== undefined ? c.peak - c.second : 0 });
+          this.onTrainClap?.(this.training.length);
+        } else this.accept(c.at, c.peak, age, c.before);
+      } else if (age > P.decayMax) {                      // still loud → speech / music / a bang that rings on
+        this.cand = null; this.claps = []; this.markLoud(t);
+      }
+    } else if (db > this.floor + rise && db > P.minPeak && db - this.prev > 14 && t > this.cool) {
+      // sharp onset. When did the room last make noise? Ignore the clap's own lead-in (browser voice processing
+      // smears the attack over ~10 ms), i.e. a loud run that only started in the last 20 ms.
+      const before = t - this.loudStart <= 20 ? this.prevLoudEnd : this.lastLoud;
+      this.cand = { at: t, peak: db, floor: this.floor, before };
+    } else if (db > this.floor + 12) {
+      this.markLoud(t);
+    }
+    // learn the room: follow quieter levels quickly, louder ones slowly (a clap barely moves it)
+    if (!this.cand) this.floor += (db - this.floor) * (db < this.floor ? 0.05 : 0.004);
+    if (!Number.isFinite(this.floor)) this.floor = -65;
+    this.prev = db;
+    if (tr) return;
+    // two claps, then stillness → fire (wait longer than the rhythm so a third clap can cancel it)
+    if (this.claps.length === 2 && !this.cand &&
+        t - this.claps[1] > Math.min(950, Math.max(350, (this.claps[1] - this.claps[0]) * 1.4))) {
+      if (this.lastLoud <= this.claps[1] + 160) { this.cool = t + 2500; this.onDouble(); }
+      this.claps = [];
+    }
+    if (this.claps.length === 1 && t - this.claps[0] > this.p.maxGap + 100) this.claps = [];
+  }
+  markLoud(t) {
+    if (t - this.lastLoud > 10) { this.prevLoudEnd = this.lastLoud; this.loudStart = t; }
+    this.lastLoud = t;
+  }
+  accept(at, peak = 0, decay = 0, before = -1e9) {
+    if (this.claps.length === 0 || this.claps.length >= 2) {
+      if (at - before < 250 && this.claps.length === 0) return;   // the room wasn't quiet before the first clap
+    }
+    if (this.claps.length === 1) {
+      const gap = at - this.claps[0];
+      const first = this.first || {};
+      // the two claps of a double clap sound alike (same hands, same distance); random clicks don't
+      const alike = Math.abs(peak - (first.peak ?? peak)) <= (this.p.pairDb || 9) &&
+        Math.abs(decay - (first.decay ?? decay)) <= Math.max(20, (first.decay ?? decay) * 0.8);
+      if (gap < this.p.minGap || gap > this.p.maxGap || !alike) { this.claps = [at]; this.first = { peak, decay }; return; }
+      // nothing loud between the two claps (other than the first clap's own tail)
+      if (before > this.claps[0] + 160) { this.claps = at - before >= 250 ? [at] : []; this.first = { peak, decay }; return; }
+      this.claps.push(at);
+    } else if (this.claps.length >= 2) {
+      this.claps = [];                                     // three or more: applause / clatter
+      this.cool = this.t + 800;
+    } else {
+      this.claps = [at]; this.first = { peak, decay };
+    }
+  }
+
+  // ── training ──
+  startTraining(onClap) { this.training = []; this.onTrainClap = onClap; this.cand = null; this.claps = []; }
+  finishTraining() {
+    const c = this.training || [];
+    this.training = null; this.onTrainClap = null;
+    const gaps = [];
+    for (let i = 1; i < c.length; i++) { const g = c[i].at - c[i - 1].at; if (g >= 120 && g <= 1100) { gaps.push(g); i++; } }
+    if (c.length < 6 || gaps.length < 2) {
+      return { ok: false, heard: c.length, message: c.length < 6
+        ? `I only heard ${c.length} clap${c.length === 1 ? "" : "s"}. Clap a little louder or closer to the mic and try again.`
+        : "I heard claps but not clear pairs. Clap twice quickly, pause for a second, and repeat." };
+    }
+    // keep the typical claps (drop the weakest/oddest quarter), then add a safety margin
+    const q = (arr, f) => { const a = [...arr].sort((x, y) => x - y); return a[Math.max(0, Math.min(a.length - 1, Math.floor(f * (a.length - 1))))]; };
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const prof = {
+      rise: Math.round(clamp(q(c.map((x) => x.rise), 0.1) - 6, 10, 26)),
+      minPeak: Math.round(clamp(q(c.map((x) => x.peak), 0.1) - 8, -60, -20)),
+      decayMax: Math.round(clamp(q(c.map((x) => x.decay), 0.9) * 1.8 + 25, 70, 200)),
+      ringDrop: Math.round(clamp(q(c.map((x) => x.drop5), 0.9) + 3, 6, 20)),
+      pairDb: Math.round(clamp((q(c.map((x) => x.peak), 0.9) - q(c.map((x) => x.peak), 0.1)) + 5, 6, 12)),
+      minGap: Math.round(clamp(Math.min(...gaps) * 0.6, 120, 400)),
+      maxGap: Math.round(clamp(Math.max(...gaps) * 1.5, 400, 1000)),
+      trained: Date.now(), claps: c.length,
+    };
+    return { ok: true, heard: c.length, pairs: gaps.length, profile: prof,
+      message: `Learned from ${c.length} claps (${gaps.length} pairs, about ${Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length)} ms apart).` };
+  }
+}
+
 export class Mic {
   constructor({ onUtterance, onLevel, onSpeechStart }) {
     this.onUtterance = onUtterance;
@@ -21,6 +156,8 @@ export class Mic {
     // per-device preferences (Settings → Voice → This device)
     this.prefs = { deviceId: "", echo: true, noise: true, agc: true, sensitivity: 0, channel: "auto", duplex: "auto" };
     this.isPlaying = () => false;   // set by the app: is Edwin's voice coming out of the speakers?
+    this.onDoubleClap = null;       // set by the app (wake from standby)
+    this.claps = new ClapDetector(() => { if (!this.isPlaying()) this.onDoubleClap?.(); });
     this.quietUntil = 0;            // ignore the room until then (echo tail after Edwin stops talking)
   }
 
@@ -123,6 +260,11 @@ export class Mic {
     }
     const db = 10 * Math.log10(s / f.length + 1e-10);
     if (!Number.isFinite(db)) return;   // never let a bad frame poison the noise floor
+    if (this.onDoubleClap || this.claps.training) {
+      if (this.claps.profileRef !== (this.prefs.clapProfile || null)) this.claps.setProfile(this.prefs.clapProfile);
+      this.claps.sens = this.prefs.sensitivity || 0;
+      this.claps.feed(f);
+    }
     this.onLevel(Math.max(0, Math.min(1, (db + 72) / 55)));  // shows quiet interface signals too
     if (this.manual) { this.buf.push(f); return; }
     if (!this.active) return;

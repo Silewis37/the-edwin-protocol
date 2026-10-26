@@ -806,6 +806,9 @@ async def ws(websocket: WebSocket):
                 e.agent.cancel(client.session_id)
             elif t == "confirm":
                 e.hub.resolve_confirm(m.get("id"), bool(m.get("approved")))
+            elif t == "clap":
+                if e.standby_on and e.settings.clap_wake:
+                    spawn(e.voice.wake_from_standby(client))
             elif t == "speech_done":
                 client.follow_up_until = time.time() + e.settings.follow_up_seconds  # type: ignore[attr-defined]
             elif t == "location":

@@ -183,6 +183,8 @@ Standby keeps Edwin running but quiet. He ignores everything he hears except the
 | Go on standby | Say "Edwin, standby" (or "go to standby", "go to sleep", "that's all for now"), press the **power button** at the top right of the HUD, use tray icon → **Standby**, or run `edwin standby on` |
 | Wake him | Say "Edwin, wake up" (or "I'm back", "resume", "come back online"), press the power button again, type a message, use push-to-talk, tray → Standby, or `edwin standby off` |
 
+**Clap to wake.** On standby, **two quick claps** (about half a second apart) wake him too. Three or more claps, music, speech and typing are ignored. To make him better at picking out *your* claps: Settings → **Voice** → *Clap to wake* → **Train my claps**, then clap twice, pause, and repeat four times. **Test double clap** checks it, and **Reset** goes back to the general settings. If he misses claps, raise *Listening sensitivity*; if he wakes by himself, lower it. Training is saved per computer and mic. Turn clap waking off in Settings → General → Standby.
+
 When he wakes he says "Back online, sir" and lists what came in while you were away. Arriving home (the *home* presence zone) also wakes him for your welcome home; turn that off in Settings → **General → Wake from standby when I get home**. Voice wake-up needs the mic in **Wake word** (or Conversation) mode.
 
 ### If Edwin's window closes or he won't start

@@ -103,7 +103,9 @@ function general(el, st) {
       field("new_chat_daily", "Start a new chat at midnight each day", "bool", { help: "Older chats stay in the conversation list, and Edwin's long-term memory carries over." })),
     h("h3", {}, "Standby"),
     fields(field("standby_wake_on_arrival", "Wake from standby when I get home (welcome home)", "bool",
-      { help: "Standby: say “Edwin, standby” or press the power button at the top. “Edwin, wake up” brings him back." })),
+      { help: "Standby: say “Edwin, standby” or press the power button at the top. “Edwin, wake up” brings him back." }),
+      field("clap_wake", "Clap twice to wake him from standby", "bool",
+      { help: "Two quick claps (about half a second apart). Needs the microphone on. Three or more claps, music and typing are ignored. If it misses claps, raise Listening sensitivity in Voice; if it wakes by itself, lower it." })),
     h("h3", {}, "Identity"),
     fields(
       field("assistant_name", "Assistant name"), field("owner_name", "Your name"),
@@ -762,7 +764,46 @@ function deviceSection() {
     h("div", { class: "fields", style: "margin-top:12px" },
       h("div", { class: "field" }, h("label", {}, "Listening sensitivity (left = needs louder speech, right = picks up quieter speech)"), sens),
       h("div", { class: "field" }, sw("echo", "Echo cancellation (stops Edwin hearing himself)"), sw("noise", "Noise suppression"), sw("agc", "Automatic gain (levels your volume)"))),
+    clapBox(),
     h("p", { class: "tiny" }, "Tips: a USB conference mic or a headset works best in noisy rooms. If Edwin triggers on TV or music, lower the sensitivity. If he misses quiet speech, raise it. With speakers near the mic, keep echo cancellation on or use headphones."));
+  function clapBox() {
+    const wrap = h("div", { class: "setup", style: "margin-top:14px" });
+    const info = h("p", { class: "tiny" });
+    const live = h("p", { class: "tiny", "aria-live": "polite" });
+    const showInfo = () => {
+      const pr = prefs.clapProfile;
+      info.textContent = pr ? `Trained on ${pr.claps} of your claps (${new Date(pr.trained).toLocaleDateString()}). Edwin listens for claps like yours, ${pr.minGap}–${pr.maxGap} ms apart.`
+        : "Not trained yet: Edwin uses general clap settings. Training makes him better at picking out your claps.";
+    };
+    const stopMicIfOff = () => { if (C.micMode() === "off") C.mic.stop(); };
+    const train = h("button", { class: "btn small primary", onclick: async () => {
+      try { await C.mic.start(); } catch { live.textContent = "Microphone blocked — allow it first."; return; }
+      train.disabled = true;
+      let left = 12, heard = 0;
+      const tick = () => { live.textContent = `Listening… clap twice, pause a second, clap twice again — 4 times. ${left}s left · claps heard: ${heard}`; };
+      C.mic.claps.startTraining((n) => { heard = n; tick(); });
+      tick();
+      const timer = setInterval(() => { left--; tick(); if (left > 0) return;
+        clearInterval(timer); train.disabled = false;
+        const r = C.mic.claps.finishTraining();
+        live.textContent = r.message;
+        if (r.ok) { prefs.clapProfile = r.profile; save(false); toast("Claps learned", r.message); showInfo(); }
+        stopMicIfOff();
+      }, 1000);
+    } }, "Train my claps");
+    const test = h("button", { class: "btn small", onclick: async () => {
+      try { await C.mic.start(); } catch { return; }
+      const orig = C.mic.onDoubleClap;
+      C.mic.onDoubleClap = () => { live.textContent = "✓ Double clap heard!"; toast("Double clap heard ✓", "On standby, this wakes Edwin."); };
+      live.textContent = "Testing for 15 seconds: clap twice.";
+      setTimeout(() => { C.mic.onDoubleClap = orig; if (live.textContent.startsWith("Testing")) live.textContent = "No double clap heard. Try training, or raise Listening sensitivity."; stopMicIfOff(); }, 15000);
+    } }, "Test double clap");
+    const reset = h("button", { class: "link", onclick: () => { delete prefs.clapProfile; save(false); showInfo(); live.textContent = "Back to general clap settings."; } }, "Reset");
+    showInfo();
+    wrap.append(h("b", {}, "Clap to wake (from standby)"), info,
+      h("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap;gap:8px" }, train, test, reset), live);
+    return wrap;
+  }
   fill();
   navigator.mediaDevices?.addEventListener?.("devicechange", fill);
   return box;

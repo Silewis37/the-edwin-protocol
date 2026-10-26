@@ -40,6 +40,7 @@ const mic = new Mic({
   onSpeechStart: () => { if (S.speaking && player.gain) player.gain.gain.value = 0.25; },
 });
 mic.playbackLevel = () => player.level();
+mic.onDoubleClap = () => { if (S.standby && setting("clap_wake", true)) { chime?.("tick"); send({ type: "clap" }); } };
 mic.isPlaying = () => player.playing || (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking);
 mic.prefs = { ...mic.prefs, ...LS.get("micPrefs", {}) };
 mic.onFallback = () => toast("Microphone not found", "Your chosen microphone isn't connected, so the default one is being used. Change it in Settings → Voice.", "high", 9000);
