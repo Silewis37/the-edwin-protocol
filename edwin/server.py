@@ -134,6 +134,7 @@ async def state(request: Request):
         "usage": e.usage_today(), "sessions": e.sessions.list()[:30], "voices": EDGE_VOICES,
         "stt_available": e.stt.available and e.settings.stt_provider == "whisper",
         "speaker_backend": e.people.engine.backend, "privacy": e.db.kv_get("privacy_mode", False),
+        "standby": e.standby_on,
         "oauth": {"google": e.oauth.connected("google"), "google_accounts": e.oauth.accounts("google"),
                   "quickbooks": e.oauth.connected("quickbooks"),
                   "quickbooks_info": e.oauth.info("quickbooks")},
@@ -535,7 +536,8 @@ async def node_apps(name: str, request: Request):
 async def extras(request: Request):
     authed(request)
     return {"alerts": edwin.db.kv_get("alerts", []), "place_reminders": edwin.db.kv_get("place_reminders", []),
-            "lists": edwin.db.kv_get("lists", {}), "privacy": edwin.db.kv_get("privacy_mode", False)}
+            "lists": edwin.db.kv_get("lists", {}), "privacy": edwin.db.kv_get("privacy_mode", False),
+            "standby": edwin.standby_on}
 
 
 @app.post("/api/extras")
@@ -551,6 +553,11 @@ async def extras_set(request: Request):
         edwin.hub.broadcast_nowait({"type": "status", "privacy": bool(b["privacy"])})
     if "lists" in b:
         edwin.db.kv_set("lists", b["lists"])
+    if "standby" in b:
+        if b["standby"]:
+            edwin.set_standby(True)
+        else:
+            await edwin.voice.wake_from_standby(None, quiet=bool(b.get("quiet")))
     return {"ok": True}
 
 
@@ -878,6 +885,8 @@ async def _greet(client) -> None:
     """Greeting when the HUD opens — once per few hours, J.A.R.V.I.S.-style."""
     e = edwin
     last = e.db.kv_get("last_hud_greeting", 0)
+    if e.standby_on:
+        return
     if time.time() - last < 3 * 3600 or not e.settings.anthropic_api_key:
         return
     e.db.kv_set("last_hud_greeting", time.time())

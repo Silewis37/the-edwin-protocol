@@ -486,6 +486,13 @@ class PresenceEngine:
         person = e.people.resolve_typed(owner_name)
         verb = "arrived in" if direction == "enter" else "left"
         dist = fmt_dist(d["state"].get("distance_m"), e.settings.units)
+        if e.standby_on:
+            if (direction == "enter" and zone["name"].lower() == "home" and e.settings.standby_wake_on_arrival
+                    and action not in ("none", "notify")):
+                e.set_standby(False)   # welcome home ends standby
+            elif action not in ("none", "notify", "lock"):
+                e.standby_hold("Presence", f"{owner_name} {verb} {zone['name']} ({dist}).")
+                return
         if action == "notify":
             await e.notify("Presence", f"{owner_name}'s {d['name']} {verb} {zone['name']} ({dist}).", speak=False)
         elif action == "greet" and self._first_today(owner_name) and e.now().hour < 12:

@@ -185,6 +185,23 @@ def cmd_token(a) -> None:
         print(f"Remote HUD:   {s.public_base_url}/?token={s.auth_token}")
 
 
+def cmd_standby(a) -> None:
+    """edwin standby [on|off] — talks to the running Edwin."""
+    import json as _j
+    import urllib.request
+    s = get_settings()
+    url = f"{_local_url(s)}/api/extras"
+    hdr = {"Authorization": f"Bearer {s.auth_token}", "Content-Type": "application/json"}
+    try:
+        if a.state in ("on", "off"):
+            req = urllib.request.Request(url, data=_j.dumps({"standby": a.state == "on"}).encode(), method="POST", headers=hdr)
+            urllib.request.urlopen(req, timeout=10).read()
+        st = _j.loads(urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=10).read())
+        print("Edwin is on standby." if st.get("standby") else "Edwin is online (not on standby).")
+    except Exception as ex:
+        sys.exit(f"Couldn't reach Edwin ({ex}). Is he running?")
+
+
 def cmd_settings(a) -> None:
     s = get_settings()
     if a.action == "get":
@@ -532,6 +549,9 @@ def main() -> None:
     tr.add_argument("--token", help="access token for --server")
     tr.set_defaults(fn=cmd_tray)
     sub.add_parser("token", help="show the access token / login link").set_defaults(fn=cmd_token)
+    sb = sub.add_parser("standby", help="put Edwin on standby or wake him: edwin standby on|off")
+    sb.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")
+    sb.set_defaults(fn=cmd_standby)
     st = sub.add_parser("settings", help="get/set settings")
     st.add_argument("action", choices=["get", "set"])
     st.add_argument("key", nargs="?")

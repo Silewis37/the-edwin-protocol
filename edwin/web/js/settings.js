@@ -101,6 +101,9 @@ function general(el, st) {
     fields(
       field("new_chat_on_open", "Start a new chat whenever Edwin is opened, refreshed or restarted", "bool"),
       field("new_chat_daily", "Start a new chat at midnight each day", "bool", { help: "Older chats stay in the conversation list, and Edwin's long-term memory carries over." })),
+    h("h3", {}, "Standby"),
+    fields(field("standby_wake_on_arrival", "Wake from standby when I get home (welcome home)", "bool",
+      { help: "Standby: say “Edwin, standby” or press the power button at the top. “Edwin, wake up” brings him back." })),
     h("h3", {}, "Identity"),
     fields(
       field("assistant_name", "Assistant name"), field("owner_name", "Your name"),

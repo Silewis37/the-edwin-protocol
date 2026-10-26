@@ -195,7 +195,7 @@ class Edwin:
 
     def voice_speaker_for(self, session_id: str):
         c = self.primary_client()
-        if not c:
+        if not c or self.standby_on:
             return None
         stream = SpeechStream(self, c.id)
         self.voice.streams[c.id] = stream
@@ -207,6 +207,9 @@ class Edwin:
 
     async def system_turn(self, prompt: str, person: Person, session_id: str = "main", speak: bool = True) -> str:
         """An internal event (presence, schedule) that Edwin should respond to (out loud when someone's there)."""
+        if self.standby_on:
+            self.standby_hold("Missed event", prompt.split(". Engage")[0][:160])
+            return ""
         cb = self.voice_speaker_for(session_id) if speak else None
         out = await self.agent.respond(session_id, prompt, person, source="event", internal=True, on_text=cb)
         if cb is not None:
@@ -215,11 +218,36 @@ class Edwin:
             await self.notify(self.settings.assistant_name, out.split("\n---")[0][:500], speak=False)
         return out
 
+    # ── standby ─────────────────────────────────────────────────────
+    @property
+    def standby_on(self) -> bool:
+        return bool((self.db.kv_get("standby", {}) or {}).get("on"))
+
+    def set_standby(self, on: bool) -> list[dict]:
+        """Standby: Edwin keeps running but stays silent and ignores everything except "Edwin, wake up".
+        Returns what was held while he was in standby (when turning it off)."""
+        cur = self.db.kv_get("standby", {}) or {}
+        held = cur.get("held", []) if not on else []
+        self.db.kv_set("standby", {"on": on, "since": time.time(), "held": []} if on else {"on": False})
+        self.hub.broadcast_nowait({"type": "status", "standby": on})
+        return held
+
+    def standby_hold(self, title: str, body: str = "") -> None:
+        cur = self.db.kv_get("standby", {}) or {}
+        if not cur.get("on"):
+            return
+        cur.setdefault("held", []).append({"title": title, "body": body[:300], "ts": time.time()})
+        cur["held"] = cur["held"][-50:]
+        self.db.kv_set("standby", cur)
+
     async def notify(self, title: str, body: str, priority: str = "normal", push: bool = True,
                      speak: bool = False) -> list[str]:
         sent = ["hud"]
         focus = self.db.kv_get("focus_until", 0)
         held = focus and time.time() < focus and priority not in ("high", "urgent")
+        if self.standby_on:
+            self.standby_hold(title, body)   # shown silently now, summarised when he wakes
+            speak = False
         await self.hub.emit({"type": "notification", "title": title, "body": body, "priority": priority,
                              "held": bool(held)})
         self.db.log("notification", {"title": title, "body": body})
@@ -280,6 +308,8 @@ class Edwin:
             extra.append("# Google accounts (pass account=<nickname> to Gmail/Calendar tools; searches cover all)\n" +
                          "\n".join(f"- {a['label']}" + (f" <{a['email']}>" if a.get("email") else "") +
                                     (" (default)" if a.get("default") else "") for a in gaccts))
+        if self.standby_on:
+            extra.append("STANDBY is on: the user typed to you, which ends standby.")
         if self.db.kv_get("privacy_mode", False):
             extra.append("PRIVACY LOCKDOWN is active: owner-only, microphones muted.")
         if person.role == "guest":

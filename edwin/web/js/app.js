@@ -157,7 +157,7 @@ function onEvent(m) {
     case "suggestions": showSuggestions(m); break;
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
-    case "status": if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "status": if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
     case "update": if (m.phase === "started") showUpdating({ from: m.from }); break;
     case "audio_devices":
       // Windows' default devices changed (Audio devices plugin): follow them if Edwin uses "Default" here
@@ -364,9 +364,19 @@ function pttUp() {
   if (!sttOnServer() && browserSTT?.ok) setTimeout(() => browserSTT.stop(), 600);
 }
 
+function setStandby(on) {
+  S.standby = !!on;
+  $("#chip-standby").hidden = !S.standby;
+  document.body.classList.toggle("standby", S.standby);
+  $("#btn-standby")?.setAttribute("aria-pressed", String(S.standby));
+  if (S.standby) player.stop();
+  setVisual();
+}
+
 function setVisual() {
-  let s = "idle", label = "Standing by";
+  let s = "idle", label = "Ready";
   if (!S.connected) { s = "offline"; label = "Offline — reconnecting"; }
+  else if (S.standby && !S.speaking) { s = "offline"; label = `Standby — say “${cap(S.state?.settings?.wake_word || "Edwin")}, wake up”`; }
   else if (S.speaking) { s = "speaking"; label = "Speaking"; }
   else if (S.busy) { s = "thinking"; label = "Thinking"; }
   else if (S.listening) {
@@ -456,6 +466,7 @@ async function refreshState() {
   document.title = st.settings.assistant_name;
   $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
   $("#chip-privacy").hidden = !st.privacy;
+  setStandby(!!st.standby);
   renderPresence(st.presence); renderPower(st.usage); renderMetrics(st.metrics); renderJobs(st.jobs);
   if (!st.settings.anthropic_api_key && !refreshState.nagged) {
     refreshState.nagged = true;
@@ -663,6 +674,11 @@ function wireUI() {
   $("#settings-close").onclick = () => { $("#settings").hidden = true; refreshState(); };
   $("#btn-sessions").onclick = openSessions;
   $$("[data-close]").forEach((b) => b.onclick = () => b.closest(".sheet").hidden = true);
+  $("#btn-standby").onclick = async () => {
+    player.unlock();
+    await api("/api/extras", { method: "POST", body: { standby: !S.standby } });
+    if (!S.standby) toast("Standby", `Edwin is quiet until you say “${cap(S.state?.settings?.wake_word || "Edwin")}, wake up” — or press this button again.`);
+  };
   $("#btn-new-session").onclick = () => switchSession("s-" + Date.now().toString(36));
   $("#browser-close").onclick = () => $("#browser-panel").hidden = true;
   $("#transcript-copy").onclick = () => navigator.clipboard?.writeText([...$$("#transcript p")].map((p) => p.textContent).join("\n")).then(() => toast("Copied"));

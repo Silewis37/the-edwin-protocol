@@ -174,6 +174,17 @@ Settings → **Voice** → *This device's microphone and speakers*: pick the **m
 
 **Desktop icon.** Updates refresh the Edwin shortcut to the blue arc-reactor icon automatically. To do it by hand, run `.venv\Scripts\edwin shortcuts` (add `--create` to make a missing desktop/Start-menu shortcut).
 
+### Standby
+
+Standby keeps Edwin running but quiet. He ignores everything he hears except the wake-up phrase, speaks no announcements, and holds them for later. Reminders still pop up silently on screen and phone pushes still go out. Room conversation never reaches Claude, so standby costs nothing.
+
+| To… | Do |
+|---|---|
+| Go on standby | Say "Edwin, standby" (or "go to standby", "go to sleep", "that's all for now"), press the **power button** at the top right of the HUD, use tray icon → **Standby**, or run `edwin standby on` |
+| Wake him | Say "Edwin, wake up" (or "I'm back", "resume", "come back online"), press the power button again, type a message, use push-to-talk, tray → Standby, or `edwin standby off` |
+
+When he wakes he says "Back online, sir" and lists what came in while you were away. Arriving home (the *home* presence zone) also wakes him for your welcome home; turn that off in Settings → **General → Wake from standby when I get home**. Voice wake-up needs the mic in **Wake word** (or Conversation) mode.
+
 ### If Edwin's window closes or he won't start
 
 Double-click **`Start-Edwin (debug).bat`** in the Edwin folder. It runs him in a visible window that stays open and shows any error. Every start is also logged to `data\edwin.log` (tray → View log). If a library is missing, run `Install-Edwin.bat` again — it repairs the installation.

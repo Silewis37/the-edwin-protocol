@@ -405,3 +405,9 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
 .updating.finished .upd-ring { border-top-color: var(--ok); }
 .updating.finished .upd-dot { background: radial-gradient(circle, #e9fff5, var(--ok) 45%, transparent 72%); }
 @media (prefers-reduced-motion: reduce) { .upd-ring, .upd-dot, .upd-steps li.active .dot { animation: none; } }
+
+/* ── standby ─────────────────────────────────────────────────────── */
+.chip.standby { color: #9fc3dc; border-color: rgba(143, 227, 255, 0.35); background: rgba(70, 110, 150, 0.18); }
+#btn-standby[aria-pressed="true"] { color: var(--ice); border-color: var(--line-hi); box-shadow: 0 0 12px rgba(143, 227, 255, 0.25); }
+body.standby #reactor { filter: saturate(0.4) brightness(0.65); transition: filter 0.6s ease; }
+body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }

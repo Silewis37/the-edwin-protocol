@@ -94,6 +94,7 @@ class Settings:
     follow_up_suggestions: bool = True        # suggested follow-up questions under answers
     new_chat_on_open: bool = True             # HUD starts a fresh chat when it's opened/refreshed or Edwin restarts
     new_chat_daily: bool = True               # …and at midnight when the day rolls over
+    standby_wake_on_arrival: bool = True      # coming home (the "home" zone) wakes Edwin from standby
     personas: list = field(default_factory=lambda: [
         {"name": "Tutor", "instructions": "Act as a patient tutor. Teach step by step, check understanding with a short "
          "question before moving on, and never just hand over answers to homework-style problems."},

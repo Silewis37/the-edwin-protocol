@@ -22,6 +22,14 @@ log = logging.getLogger("edwin.voice")
 STOP = re.compile(r"^(stop|cancel|never ?mind|that's enough|be quiet|quiet|shut up|hold on|pause)\b", re.I)
 YES = re.compile(r"^(yes|yeah|yep|confirm(ed)?|do it|go ahead|approved?|affirmative|proceed|please do|sure)\b", re.I)
 NO = re.compile(r"^(no|nope|don't|do not|deny|negative|cancel that|abort)\b", re.I)
+# Standby: "Edwin, standby" / "go to standby" / "go to sleep" … and back with "Edwin, wake up" / "I'm back" …
+_TAIL = r"([\s,]+(please|now|mode|for now|for a (bit|while|minute)|thanks|thank you|sir|ma'?am))*[\s.!,?]*$"
+STANDBY_ON = re.compile(r"^(please\s+|ok(ay)?\s+)?(((go|switch|put yourself)\s+(in)?to|enter|engage|activate)\s+)?"
+                        r"(stand[\s-]?by|sleep mode)" + _TAIL +
+                        r"|^(please\s+)?(go to sleep|that'?s all for now|take a break|you can rest)" + _TAIL, re.I)
+WAKE_UP = re.compile(r"^(please\s+|ok(ay)?\s+)?(wake up|i'?m back|we'?re back|resume|come back online|back online|"
+                     r"come online|(end|exit|leave|cancel)\s+stand[\s-]?by|stand[\s-]?by off|you there|"
+                     r"rise and shine|time to work)" + _TAIL, re.I)
 ACKS = ["Yes, {h}?", "At your service, {h}.", "{H}?", "I'm listening.", "Go ahead, {h}."]
 
 
@@ -132,6 +140,24 @@ class VoicePipeline:
             client.speaker_ts = time.time()  # type: ignore[attr-defined]
         await self.handle_text(client, text, person, mode=mode, source="voice")
 
+    async def wake_from_standby(self, client: "Client | None", quiet: bool = False) -> None:
+        e = self.edwin
+        if not e.standby_on:
+            return
+        held = e.set_standby(False)
+        owner = e.people.owner()
+        h = owner.honorific or e.settings.honorific
+        if held:
+            titles = list(dict.fromkeys(x["title"] for x in held))
+            summary = (f"{len(held)} thing{'s' if len(held) != 1 else ''} came in while you were away: "
+                       + ", ".join(titles[:4]) + (" and more" if len(titles) > 4 else "") + ".")
+            await e.hub.emit({"type": "notification", "title": "While you were away",
+                              "body": "\n".join(f"• {x['title']}: {x['body']}" for x in held[-10:]), "priority": "normal"})
+        else:
+            summary = ""
+        if not quiet:
+            await say(e, client.id if client else None, f"Back online, {h}. {summary}".strip())
+
     # ── meeting mode ────────────────────────────────────────────────
     async def meeting_line(self, client: "Client", person: Person, text: str) -> None:
         if not text:
@@ -165,6 +191,14 @@ class VoicePipeline:
         s = e.settings
         if source == "voice" and mode in ("wake", "open") and self.is_echo(client.id, text):
             return   # browser speech recognition heard Edwin through the speakers
+        if e.standby_on:
+            if source == "voice" and mode != "ptt":
+                ok, rest = wake_match(text, s.wake_word)
+                if ok and WAKE_UP.match(rest.strip(" ,.!?")):
+                    await self.wake_from_standby(client)
+                return   # on standby: ignore everything else said in the room (no model call, no cost)
+            # typing to him, or push-to-talk, is deliberate: wake quietly and handle the request
+            await self.wake_from_standby(client, quiet=True)
         follow = time.time() < getattr(client, "follow_up_until", 0)
         # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
         bare = wake_match(text, s.wake_word)[1] if source == "voice" else text
@@ -196,6 +230,12 @@ class VoicePipeline:
             _, text = wake_match(text, s.wake_word)
 
         # ── instant intents (no model call) ─────────────────────────
+        if STANDBY_ON.match(text.strip(" ,.!?")) and len(text) < 60:
+            self.stop_speaking(client.id)
+            h = person.honorific or (s.honorific if person.role == "owner" else person.name)
+            await say(e, client.id, f"Going into standby, {h}. Say “{s.wake_word}, wake up” when you need me.")
+            e.set_standby(True)
+            return
         if STOP.match(text) and len(text) < 40:
             self.stop_speaking(client.id)
             cancelled = e.agent.cancel(client.session_id)

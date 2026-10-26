@@ -168,6 +168,14 @@ def tools(edwin) -> list[Tool]:
         edwin.hub.broadcast_nowait({"type": "status", "privacy": on})
         return "Privacy lockdown ON: microphones muted, owner-only." if on else "Privacy lockdown lifted."
 
+    async def standby(a, ctx: ToolContext):
+        if a.get("enabled", True):
+            edwin.set_standby(True)
+            return (f"Standby ON. Tell the user in one short sentence that you're standing by and that "
+                    f"\"{edwin.settings.wake_word}, wake up\" brings you back.")
+        held = edwin.set_standby(False)
+        return f"Standby OFF. {len(held)} item(s) arrived meanwhile: " + "; ".join(x["title"] for x in held[:8])
+
     # ── diagnostics ─────────────────────────────────────────────────
     async def system_status(a, ctx: ToolContext):
         return json.dumps(await edwin.diagnostics(), indent=1, default=str)
@@ -245,6 +253,10 @@ def tools(edwin) -> list[Tool]:
              schema({}), conversation_clear, confirm="ask", group="core"),
         Tool("privacy_mode", "Turn privacy lockdown on/off (mutes microphones on all devices, owner-only access).",
              schema({"enabled": {"type": "boolean"}}, ["enabled"]), privacy_mode, min_role=owner_only, group="core"),
+        Tool("standby", "Put yourself into standby (stay silent and ignore everything except the wake-up phrase, "
+             "hold announcements until later) or bring yourself out of it. Use when asked to stand by, go quiet "
+             "until they're back, take a break, etc.",
+             schema({"enabled": {"type": "boolean"}}), standby, min_role="member", group="core"),
         Tool("system_status", "Full diagnostics of Edwin's own systems and the host machine.", schema({}),
              system_status, group="core"),
         Tool("usage_report", "API spend and token usage per day (\"power levels\").",

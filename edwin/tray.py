@@ -16,7 +16,8 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-COLORS = {"ok": (143, 227, 255), "starting": (255, 181, 71), "down": (255, 90, 78), "muted": (150, 160, 170)}
+COLORS = {"ok": (143, 227, 255), "starting": (255, 181, 71), "down": (255, 90, 78), "muted": (150, 160, 170),
+          "standby": (70, 110, 150)}
 
 
 def make_icon(state: str, size: int = 64):
@@ -54,6 +55,7 @@ class Watchdog:
         self.state = "starting"
         self.detail = ""
         self.privacy = False
+        self.standby = False
         self.cost = 0.0
         self.restarts: list[float] = []
         self.stopping = False
@@ -78,6 +80,7 @@ class Watchdog:
         try:
             st = self._req("/api/extras")
             self.privacy = bool(st.get("privacy"))
+            self.standby = bool(st.get("standby"))
             u = self._req("/api/usage?days=1").get("days", [])
             self.cost = float(u[-1]["c"]) if u else 0.0
         except Exception:
@@ -164,6 +167,18 @@ class Watchdog:
         while not self.stopping:
             self.tick()
             time.sleep(interval)
+
+    def set_standby(self, on: bool) -> None:
+        try:
+            self._req("/api/extras", {"standby": on})
+            self.standby = on
+        except Exception:
+            pass
+        for f in self._listeners:
+            try:
+                f()
+            except Exception:
+                pass
 
     def set_privacy(self, on: bool) -> None:
         try:
@@ -261,13 +276,15 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
     def title() -> str:
         where = (" — SAFE MODE" if wd.safe_mode else "") if manage else f" ({url})"
         extra = f" · ${wd.cost:.2f} today" if wd.state == "ok" else ""
-        mic = " · mics muted" if wd.privacy else ""
+        mic = (" · mics muted" if wd.privacy else "") + (" · on standby" if wd.standby else "")
         return f"Edwin{where} — {wd.detail or wd.state}{extra}{mic}"[:127]
 
     menu = pystray.Menu(
         pystray.MenuItem(lambda _i: title(), None, enabled=False),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Open Edwin", open_edwin, default=True),
+        pystray.MenuItem("Standby", lambda i, it: threading.Thread(target=wd.set_standby, args=(not wd.standby,), daemon=True).start(),
+                         checked=lambda _i: wd.standby),
         pystray.MenuItem("Mute all microphones (privacy)", lambda i, it: wd.set_privacy(not wd.privacy),
                          checked=lambda _i: wd.privacy),
         pystray.MenuItem("Restart Edwin", lambda i, it: threading.Thread(target=wd.restart_server, daemon=True).start(),
@@ -286,7 +303,7 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
     last = {"state": None}
 
     def on_change():
-        state = "muted" if wd.state == "ok" and wd.privacy else wd.state
+        state = "muted" if wd.state == "ok" and wd.privacy else "standby" if wd.state == "ok" and wd.standby else wd.state
         if state != last["state"]:
             icon.icon = make_icon(state)
             last["state"] = state
