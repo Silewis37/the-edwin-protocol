@@ -106,3 +106,10 @@ async def main():
     print("google accounts: all checks passed")
 
 asyncio.run(main())
+
+# Google rejects private-IP redirect URIs: sign-ins must come back via localhost even when phones use the LAN address
+from edwin.config import update_settings  # noqa: E402
+update_settings({"host": "0.0.0.0", "public_base_url": ""})
+e2 = Edwin()
+assert e2.oauth.redirect_uri("google").startswith("http://localhost:"), e2.oauth.redirect_uri("google")
+print("redirect uri ok:", e2.oauth.redirect_uri("google"))

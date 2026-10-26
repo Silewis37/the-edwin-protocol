@@ -122,21 +122,26 @@ class OAuth:
             return f"oauth:{provider}:{self.resolve(provider, account)['slug']}"
         return f"oauth:{provider}"
     def redirect_uri(self, provider: str) -> str:
-        return f"{self.edwin.public_url()}/api/oauth/{provider}/callback"
+        # Google only accepts localhost or a real public https address — never a home-network IP like
+        # 192.168.x.x. So unless a Public URL is set, sign-ins always come back via localhost.
+        s = self.edwin.settings
+        base = s.public_base_url.rstrip("/") if s.public_base_url else f"http://localhost:{s.port}"
+        return f"{base}/api/oauth/{provider}/callback"
 
     def creds(self, provider: str) -> tuple[str, str]:
         p = PROVIDERS[provider]
         s = self.edwin.settings
         return getattr(s, p["id"]), getattr(s, p["secret"])
 
-    def authorize_url(self, provider: str, account: str = "") -> str:
+    def authorize_url(self, provider: str, account: str = "", back_to: str = "") -> str:
         p = PROVIDERS[provider]
         cid, _ = self.creds(provider)
         if not cid:
             raise ValueError(f"Enter the {provider} client ID and secret in Settings first.")
         state = secrets.token_urlsafe(16)
         self.edwin.db.kv_set(f"oauth_state:{state}", {"provider": provider, "ts": time.time(),
-                                                      "account": (account or "").strip()[:60]})
+                                                      "account": (account or "").strip()[:60],
+                                                      "back_to": back_to})
         q = {"client_id": cid, "redirect_uri": self.redirect_uri(provider), "response_type": "code",
              "scope": " ".join(p["scopes"]), "state": state, **p["extra"]}
         return p["auth"] + "?" + urllib.parse.urlencode(q)
@@ -156,6 +161,7 @@ class OAuth:
 
     async def exchange(self, provider: str, code: str, state: str, extra: dict | None = None) -> None:
         st = self.edwin.db.kv_get(f"oauth_state:{state}")
+        self.last_back_to = (st or {}).get("back_to", "")
         if not st or st["provider"] != provider or time.time() - st["ts"] > 900:
             raise RuntimeError("Login link expired or invalid — start the connection again.")
         self.edwin.db.execute("DELETE FROM kv WHERE k=?", (f"oauth_state:{state}",))

@@ -6,6 +6,7 @@ import os
 import base64
 import hmac
 import json
+import re
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -660,7 +661,8 @@ async def update_status(request: Request):
 async def oauth_start(provider: str, request: Request):
     authed(request)
     try:
-        return RedirectResponse(edwin.oauth.authorize_url(provider, request.query_params.get("account", "")))
+        back = f"{request.url.scheme}://{request.url.netloc}"   # return to the address Edwin was opened on
+        return RedirectResponse(edwin.oauth.authorize_url(provider, request.query_params.get("account", ""), back))
     except Exception as ex:
         return HTMLResponse(f"<h3>{ex}</h3>", status_code=400)
 
@@ -676,11 +678,14 @@ async def oauth_callback(provider: str, request: Request, code: str = "", state:
         return HTMLResponse(f"<h3>Connection failed</h3><pre>{ex}</pre><p><a href='/'>Back to Edwin</a></p>", 400)
     edwin.hub.broadcast_nowait({"type": "settings"})
     import html as _h
+    back = getattr(edwin.oauth, "last_back_to", "") or ""
+    if not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+", back):
+        back = ""
     what = (f"{_h.escape(acct['label'])} ({_h.escape(acct.get('email') or 'Google')})" if isinstance(acct, dict)
             else provider.title())
     return HTMLResponse(f"<body style='background:#02060c;color:#7fe9ff;font-family:sans-serif;padding:40px'>"
                         f"<h2>{what} connected.</h2><p>You can close this tab.</p>"
-                        f"<script>setTimeout(()=>location='/',1500)</script></body>")
+                        f"<script>setTimeout(()=>location={json.dumps(back + '/')},1500)</script></body>")
 
 
 @app.post("/api/oauth/quickbooks/manual")
