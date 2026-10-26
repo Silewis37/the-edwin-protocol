@@ -799,9 +799,47 @@ function deviceSection() {
       setTimeout(() => { C.mic.onDoubleClap = orig; if (live.textContent.startsWith("Testing")) live.textContent = "No double clap heard. Try training, or raise Listening sensitivity."; stopMicIfOff(); }, 15000);
     } }, "Test double clap");
     const reset = h("button", { class: "link", onclick: () => { delete prefs.clapProfile; save(false); showInfo(); live.textContent = "Back to general clap settings."; } }, "Reset");
+
+    // Clap monitor: every sharp sound and why it did / didn't count
+    const log = h("ol", { class: "clap-log" });
+    let monitoring = null;
+    const addLine = (txt, cls) => { log.prepend(h("li", { class: cls }, `${new Date().toLocaleTimeString()} — ${txt}`)); while (log.children.length > 12) log.lastChild.remove(); };
+    const monitor = h("button", { class: "btn small", onclick: async () => {
+      if (monitoring) { clearTimeout(monitoring); monitoring = null; C.mic.claps.onDebug = null; monitor.textContent = "Clap monitor"; stopMicIfOff(); return; }
+      try { await C.mic.start(); } catch { live.textContent = "Microphone blocked — allow it first."; return; }
+      monitor.textContent = "Stop monitor";
+      addLine(`Monitoring ${C.mic.deviceLabel || "the microphone"}${C.mic.channels > 1 ? ` (${C.mic.channels} channels)` : ""} — clap twice.`, "info");
+      C.mic.claps.onDebug = (ev) => {
+        if (ev.kind === "clap") addLine(`clap ${ev.n} heard (${ev.peak} dB, faded in ${ev.decay} ms)`, "ok");
+        else if (ev.kind === "double") addLine("✓ DOUBLE CLAP — this would wake Edwin", "ok big");
+        else addLine(`✗ ${ev.why}`, "bad");
+      };
+      const keep = C.mic.onDoubleClap; if (!keep) C.mic.onDoubleClap = () => {};
+      monitoring = setTimeout(() => monitor.click(), 120000);
+    } }, "Clap monitor");
+
+    // 10-second recording of exactly what Edwin hears (to send for tuning)
+    const rec = h("button", { class: "btn small", onclick: async () => {
+      try { await C.mic.start(); } catch { return; }
+      rec.disabled = true; C.mic.recorder = [];
+      let left = 10; live.textContent = `Recording what Edwin hears — clap twice a few times. ${left}s`;
+      const iv = setInterval(() => { left--; live.textContent = `Recording what Edwin hears — clap twice a few times. ${left}s`; if (left > 0) return;
+        clearInterval(iv); rec.disabled = false;
+        const frames = C.mic.recorder || []; C.mic.recorder = null;
+        const n = frames.reduce((a, f) => a + f.length, 0), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+        const w = (o, str) => [...str].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+        w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+        v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        w(36, "data"); v.setUint32(40, n * 2, true);
+        let o = 44; for (const f of frames) for (const x of f) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
+        const a = h("a", { href: URL.createObjectURL(new Blob([buf], { type: "audio/wav" })), download: "edwin-claps.wav" }); document.body.append(a); a.click(); a.remove();
+        live.textContent = "Saved edwin-claps.wav to your Downloads — you can send it to Claude to tune clap detection for your mic.";
+        stopMicIfOff();
+      }, 1000);
+    } }, "Record 10 s for tuning");
     showInfo();
     wrap.append(h("b", {}, "Clap to wake (from standby)"), info,
-      h("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap;gap:8px" }, train, test, reset), live);
+      h("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap;gap:8px" }, train, test, monitor, rec, reset), live, log);
     return wrap;
   }
   fill();

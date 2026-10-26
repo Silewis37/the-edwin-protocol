@@ -411,3 +411,8 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
 #btn-standby[aria-pressed="true"] { color: var(--ice); border-color: var(--line-hi); box-shadow: 0 0 12px rgba(143, 227, 255, 0.25); }
 body.standby #reactor { filter: saturate(0.4) brightness(0.65); transition: filter 0.6s ease; }
 body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
+.clap-log { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; max-height: 220px; overflow: auto; }
+.clap-log li { padding: 2px 0; color: var(--haze); }
+.clap-log li.ok { color: var(--ok); }
+.clap-log li.ok.big { font-weight: 600; }
+.clap-log li.bad { color: #e8b4ad; }
