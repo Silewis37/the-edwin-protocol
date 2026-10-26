@@ -87,6 +87,9 @@ class PluginManager:
             if path.stem in off:
                 continue
             try:
+                raw = path.read_bytes()
+                if b"\r" in raw:   # repair files saved by older versions (CR CR LF line endings)
+                    self.save_code(path, raw.decode("utf-8", "replace"))
                 mod_name = f"edwin_plugin_{path.stem}"
                 spec = importlib.util.spec_from_file_location(mod_name, path)
                 mod = importlib.util.module_from_spec(spec)
@@ -128,12 +131,24 @@ class PluginManager:
         self.edwin.db.kv_set("plugins_disabled", sorted(off))
         self.load_all()
 
+    @staticmethod
+    def clean(code: str) -> str:
+        """One newline style. Windows' text mode turned uploaded CRLF files into CR CR LF, which breaks lines that
+        end with a backslash continuation (SyntaxError on load)."""
+        import re
+        return re.sub(r"\r+\n", "\n", code.lstrip("\ufeff")).replace("\r", "\n")
+
+    @classmethod
+    def save_code(cls, path: Path, code: str) -> None:
+        path.write_bytes(cls.clean(code).encode("utf-8"))   # bytes: no newline translation on Windows
+
     def write(self, name: str, code: str) -> Path:
         import re
         slug = re.sub(r"[^a-z0-9_]+", "_", name.lower()).strip("_")[:40] or "plugin"
         path = self.dir / f"{slug}.py"
+        code = self.clean(code)
         compile(code, str(path), "exec")  # syntax check before saving
-        path.write_text(code, encoding="utf-8")
+        self.save_code(path, code)
         return path
 
     def remove(self, pid: str) -> bool:

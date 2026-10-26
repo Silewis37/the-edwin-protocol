@@ -452,6 +452,8 @@ def cmd_plugin(a) -> None:
             dest.write_bytes(urllib.request.urlopen(src, timeout=60).read())
         else:
             shutil.copy2(src, dest)
+        from .plugins import PluginManager
+        PluginManager.save_code(dest, dest.read_bytes().decode("utf-8"))
         compile(dest.read_text(encoding="utf-8"), str(dest), "exec")
         reqs = updater.plugin_requirements(dest)
         if reqs:

@@ -275,8 +275,8 @@ def resolve(devices: list[dict], names: list[dict], kind: str, wanted: str) -> t
         if len(part) == 1:
             return part[0], ""
         if len(part) > 1:
-            return None, f"'{wanted}' matches several {kind} devices: " + "; ".join(d["name"] for d in part) + \
-                ". Say which one, or give it a nickname."
+            return None, (f"'{wanted}' matches several {kind} devices: " + "; ".join(d["name"] for d in part) +
+                          ". Say which one, or give it a nickname.")
     # words in any order ("arctis headset" → "Headset (Arctis Nova 7)")
     words = w.split()
     loose = [d for d in pool if all(x in _norm(d["name"]) for x in words)]
@@ -286,8 +286,8 @@ def resolve(devices: list[dict], names: list[dict], kind: str, wanted: str) -> t
     if named:
         return None, (f"Your nickname '{wanted}' points at '{named[0]['device']}', but no connected {kind} device "
                       f"matches that — is it plugged in and turned on?")
-    return None, f"I can't find an {kind} device called '{wanted}'. Connected: " + \
-        "; ".join(d["name"] for d in pool)
+    return None, (f"I can't find an {kind} device called '{wanted}'. Connected: " +
+                  "; ".join(d["name"] for d in pool))
 
 
 def nick_for(names: list[dict], d: dict) -> str:

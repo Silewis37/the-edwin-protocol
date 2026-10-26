@@ -592,13 +592,13 @@ async def plugins_upload(request: Request):
     names = []
     for _, f in form.multi_items():
         if hasattr(f, "filename") and f.filename and f.filename.endswith(".py"):
-            code = (await f.read()).decode("utf-8")
+            code = edwin.plugins.clean((await f.read()).decode("utf-8"))
             try:
                 compile(code, f.filename, "exec")
             except SyntaxError as ex:
                 return {"ok": False, "error": f"{f.filename}: {ex}"}
             dest = edwin.plugins.dir / Path(f.filename).name
-            dest.write_text(code, encoding="utf-8")
+            edwin.plugins.save_code(dest, code)
             names.append(dest.name)
             from .updater import plugin_requirements
             reqs = plugin_requirements(dest)
