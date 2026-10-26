@@ -97,6 +97,10 @@ function general(el, st) {
     h("h3", {}, "Custom instructions"),
     (() => { const ta = h("textarea", { class: "field", rows: 4, placeholder: "Anything Edwin should always know or do. e.g. I run a landscaping company with 6 employees; keep answers short; use Fahrenheit.", oninput: (e) => set("custom_instructions", e.target.value) }); ta.value = val("custom_instructions") || ""; return ta; })(),
     fields(field("follow_up_suggestions", "Suggest follow-up questions under answers", "bool")),
+    h("h3", {}, "Fresh chats"),
+    fields(
+      field("new_chat_on_open", "Start a new chat whenever Edwin is opened, refreshed or restarted", "bool"),
+      field("new_chat_daily", "Start a new chat at midnight each day", "bool", { help: "Older chats stay in the conversation list, and Edwin's long-term memory carries over." })),
     h("h3", {}, "Identity"),
     fields(
       field("assistant_name", "Assistant name"), field("owner_name", "Your name"),

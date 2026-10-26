@@ -63,7 +63,11 @@ async function boot() {
   $("#login").hidden = true;
   $("#app").hidden = false;
   await refreshState();
+  if (setting("new_chat_on_open", true)) startFreshChat("open");
+  else if (setting("new_chat_daily", true) && LS.get("sessionDay", today()) !== today()) startFreshChat("midnight");
+  if (!LS.get("sessionDay", "")) LS.set("sessionDay", today());
   wireUI();
+  watchMidnight();
   connect();
   resumeIfUpdating();
   loadHistory();
@@ -89,9 +93,15 @@ function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   const ws = new WebSocket(`${proto}://${location.host}/ws?kind=hud`);
   S.ws = ws;
-  ws.onopen = () => {
+  ws.onopen = async () => {
     S.connected = true; S.retry = 0;
     $("#link-dot").classList.add("on");
+    // Edwin restarted while this window stayed open → fresh chat too
+    try {
+      const hv = await (await fetch("/health", { cache: "no-store" })).json();
+      if (S.boot && hv.boot && hv.boot !== S.boot && setting("new_chat_on_open", true)) { startFreshChat("restart"); loadHistory(); }
+      S.boot = hv.boot || S.boot;
+    } catch { /* keep going */ }
     send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, greet: true });
     setVisual();
   };
@@ -546,7 +556,31 @@ async function grab(kind) {
 }
 
 // ── sessions ─────────────────────────────────────────────────────
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const freshId = () => "s-" + Date.now().toString(36);
+const setting = (k, dflt) => { const v = S.state?.settings?.[k]; return v === undefined ? dflt : v; };
+
+// A brand-new chat: on open/refresh, when Edwin restarts, and when the date changes at midnight.
+function startFreshChat(reason) {
+  S.session = freshId(); LS.set("session", S.session); LS.set("sessionDay", today());
+  $("#pane-thread").classList.remove("temp");
+  $("#btn-temp").setAttribute("aria-pressed", "false");
+  if (reason === "midnight") toast("New day, new chat", "Yesterday's conversation is in the chat list.");
+}
+
+function watchMidnight() {
+  setInterval(() => {
+    if (!setting("new_chat_daily", true)) return;
+    if (LS.get("sessionDay", today()) === today()) return;
+    if (S.busy || S.speaking) return;            // wait until Edwin has finished the current answer
+    startFreshChat("midnight");
+    send({ type: "session", session: S.session });
+    loadHistory();
+  }, 20000);
+}
+
 function switchSession(id) {
+  LS.set("sessionDay", today());
   S.session = id; LS.set("session", id);
   $("#pane-thread").classList.toggle("temp", id.startsWith("tmp-"));
   $("#btn-temp").setAttribute("aria-pressed", String(id.startsWith("tmp-")));
