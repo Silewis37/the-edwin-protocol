@@ -145,6 +145,11 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "status": if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "audio_devices":
+      // Windows' default devices changed (Audio devices plugin): follow them if Edwin uses "Default" here
+      if (!mic.prefs.deviceId && mic.ctx) mic.restart();
+      if (!player.sinkId) player.setSink?.("");
+      break;
     case "sessions": case "presence": case "metrics": case "jobs": case "people": case "settings": case "nodes": refreshSoon(); break;
   }
 }

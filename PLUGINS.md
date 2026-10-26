@@ -92,3 +92,42 @@ Useful things available inside a plugin:
 | `Tool(..., min_role="owner")` | restrict to the owner (`"guest"` lets anyone use it) |
 
 A complete example is in `examples/plugins/trash_day.py`.
+
+## Ready-made plugins (in `examples/plugins/`)
+
+### Audio devices: name your speakers and mics, switch them by voice
+
+Give each speaker, headset and microphone a nickname, then let Edwin switch the **Windows default devices** (every app follows, the same as picking them from the sound menu). You can also save whole setups, like "gaming" or "music", and control volume and mute. It works through Windows' own audio system inside Edwin, so no windows pop up.
+
+**Install:** Settings → **Plugins & updates** → **Install plugin file(s)** → choose `examples\plugins\audio_devices.py` from the Edwin folder, then **Reload plugins**. From the command line: `.venv\Scripts\edwin plugin install examples\plugins\audio_devices.py`. Make sure **Settings → Integrations → Plugins → Audio devices** is switched on.
+
+**Set it up by talking:**
+
+| Say | What happens |
+|---|---|
+| "Edwin, list my audio devices." | All outputs and inputs, which ones are current, and their nicknames |
+| "Call the Arctis headphones *headset*." / "Call the Arctis mic *headset* too." | Saves nicknames (one name can cover a headset's speakers **and** its mic) |
+| "Call the Maono *studio mic*." · "Call the Realtek *speakers*." | More nicknames |
+| "Switch to my headset." | Output to the headset, and its mic too (same nickname) |
+| "Use the speakers, and the studio mic for input." | Output and input separately |
+| "Save this as *gaming*." · "Save a *music* setup: speakers, studio mic, volume 40." | Setups (the current devices unless you say otherwise) |
+| "Gaming audio." · "Switch to my music setup." | Applies a setup: output, input and volumes |
+| "Set the speakers to 30 percent." · "Mute my mic." · "What's my audio set to?" | Volume and mute |
+
+**Or type them in** Settings → Integrations → **Audio devices**:
+
+```
+Device nicknames               Setups
+headset = output: Arctis       gaming = output: headset; input: headset; output volume: 35
+headset = input: Arctis        music  = output: speakers; input: studio mic; output volume: 40
+speakers = output: Realtek     calls  = output: headset; input: studio mic
+studio mic = input: Maono
+```
+
+The part after `output:` / `input:` only has to be a distinctive piece of the name Windows shows. **Also switch the communications device** (on by default) makes Discord, Teams and calls follow too. Turn it off if you want calls to stay on one headset.
+
+**Tips**
+- Combine with protocols: add "Call audio_setup_use with name 'gaming'" as a step in a protocol that also launches your game.
+- Edwin's own mic and voice follow the switch when their device in Settings → Voice is set to **Default**.
+- It controls the computer Edwin runs on. If Edwin runs on the Ubuntu server (no sound card), install it on the desktop's Edwin instead.
+- Apps that pick a specific device themselves (for example Discord's Voice settings set to a particular mic) ignore the Windows default. Set them to **Default** to make them follow.
