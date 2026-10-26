@@ -19,7 +19,6 @@ from . import __version__, integrations, protocols
 from .app import Edwin
 from .config import SECRET_FIELDS, get_settings, update_settings
 from .tools.files import safe_path
-from .updater import detached as _detached
 from .tools.tracker import latest_metrics, series
 from .voice.audio import pcm16_b64_to_float, decode_any
 from .voice.speaker import ENROLL_PHRASES
@@ -41,6 +40,7 @@ async def lifespan(app: FastAPI):
     await edwin.stop()
 
 
+BOOT = time.time()   # identifies this Edwin process (the update screen watches for a restart)
 app = FastAPI(title="Edwin", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None)
 
 
@@ -98,7 +98,7 @@ app.mount("/static", StaticFiles(directory=str(WEB)), name="static")
 
 @app.get("/health")
 async def health():
-    return {"ok": True, "version": __version__}
+    return {"ok": True, "version": __version__, "boot": BOOT}
 
 
 @app.post("/api/login")
@@ -622,7 +622,6 @@ async def shutdown(request: Request):
 async def update_start(request: Request):
     """Start an update in the background. Accepts an uploaded .zip, a URL, or nothing (git / update_source)."""
     authed(request)
-    import subprocess
     import sys
     args = [sys.executable, "-m", "edwin", "update"]
     ctype = request.headers.get("content-type", "")
@@ -643,11 +642,16 @@ async def update_start(request: Request):
             args += ["--url", b["url"]]
         if b.get("rollback"):
             args = [sys.executable, "-m", "edwin", "update", "--rollback"]
-    log_path = edwin.settings.data_path / "update.log"
-    with open(log_path, "w") as f:
-        subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT, **_detached(),
-                         cwd=str(Path(__file__).resolve().parent.parent))
-    return {"ok": True, "message": "Update started — Edwin backs up, installs, then restarts. Refresh in a minute."}
+    from .updater import start_background
+    start_background(args, edwin.settings.data_path / "update.log", edwin.hub)
+    return {"ok": True, "from": __version__, "message": "Update started — Edwin backs up, installs, then restarts."}
+
+
+@app.get("/api/update/status")
+async def update_status(request: Request):
+    authed(request)
+    from .updater import status
+    return {**status(edwin.settings.data_path / "update.log"), "version": __version__}
 
 
 # ── OAuth ───────────────────────────────────────────────────────────

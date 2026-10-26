@@ -354,3 +354,54 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
 .setup.guide { font-size: 14px; color: var(--text); max-width: 82ch; }
 .setup.guide h2 { font-size: 16px; margin: 4px 0 8px; color: var(--arc); }
 .setup.guide p { margin: 0 0 .6em; } .setup.guide ol, .setup.guide ul { margin: .2em 0 .8em; }
+
+/* ── "Edwin is updating" screen ─────────────────────────────────── */
+.updating {
+  position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px;
+  background: radial-gradient(900px 600px at 50% 40%, rgba(54, 140, 190, 0.16), transparent 70%), rgba(3, 8, 15, 0.94);
+  backdrop-filter: blur(6px); animation: upd-in 0.35s ease-out;
+}
+@keyframes upd-in { from { opacity: 0; } to { opacity: 1; } }
+.upd-box {
+  width: min(520px, 100%); max-height: calc(100vh - 32px); overflow: auto; text-align: center;
+  background: var(--glass); border: 1px solid var(--line-hi); border-radius: var(--r-m); padding: 28px 26px 20px;
+  box-shadow: 0 0 60px rgba(143, 227, 255, 0.10);
+}
+.upd-box h2 { margin: 14px 0 4px; font-size: 22px; letter-spacing: 0.06em; color: var(--arc); font-weight: 600; }
+.upd-sub { margin: 0 0 16px; color: var(--haze); font-size: 14px; }
+.upd-core { position: relative; width: 96px; height: 96px; margin: 0 auto; }
+.upd-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid transparent;
+  border-top-color: var(--ice); border-right-color: rgba(143, 227, 255, 0.35); animation: upd-spin 1.4s linear infinite; }
+.upd-ring.r2 { inset: 14px; border-top-color: transparent; border-bottom-color: var(--ice); border-left-color: rgba(143, 227, 255, 0.35);
+  animation-duration: 2.2s; animation-direction: reverse; }
+.upd-dot { position: absolute; inset: 34px; border-radius: 50%; background: radial-gradient(circle, var(--arc), var(--ice) 45%, transparent 72%);
+  animation: upd-pulse 1.6s ease-in-out infinite; }
+@keyframes upd-spin { to { transform: rotate(360deg); } }
+@keyframes upd-pulse { 50% { opacity: 0.55; transform: scale(0.88); } }
+.upd-bar { height: 6px; border-radius: 3px; background: rgba(143, 227, 255, 0.10); overflow: hidden; margin-bottom: 16px; }
+.upd-fill { height: 100%; width: 4%; background: linear-gradient(90deg, var(--ice), var(--arc)); transition: width 0.6s ease;
+  box-shadow: 0 0 12px var(--ice); }
+.upd-steps { list-style: none; margin: 0 0 12px; padding: 0; text-align: left; display: grid; gap: 6px; }
+.upd-steps li { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--haze); transition: color 0.3s; }
+.upd-steps .dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line-hi); flex: none; position: relative; }
+.upd-steps li.active { color: var(--arc); }
+.upd-steps li.active .dot { border-color: var(--ice); box-shadow: 0 0 10px var(--ice); animation: upd-pulse 1s ease-in-out infinite; }
+.upd-steps li.done { color: var(--text); }
+.upd-steps li.done .dot { background: var(--ok); border-color: var(--ok); }
+.upd-steps li.done .dot::after { content: ""; position: absolute; left: 4px; top: 1px; width: 3px; height: 7px;
+  border: solid var(--void); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.upd-steps li.failed { color: var(--alert); }
+.upd-steps li.failed .dot { background: var(--alert); border-color: var(--alert); }
+.upd-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--haze); margin-bottom: 8px; }
+.upd-clock { font-variant-numeric: tabular-nums; }
+.upd-details { text-align: left; font-size: 12px; color: var(--haze); }
+.upd-details summary { cursor: pointer; }
+.upd-log { max-height: 160px; overflow: auto; white-space: pre-wrap; font-size: 11px; background: rgba(0, 0, 0, 0.3);
+  padding: 8px; border-radius: var(--r-s); margin: 6px 0 0; }
+.upd-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.upd-actions:empty { display: none; }
+.updating.failed .upd-ring, .updating.failed .upd-dot { animation: none; border-top-color: var(--alert); }
+.updating.failed .upd-dot { background: radial-gradient(circle, #ffd2cc, var(--alert) 45%, transparent 72%); }
+.updating.finished .upd-ring { border-top-color: var(--ok); }
+.updating.finished .upd-dot { background: radial-gradient(circle, #e9fff5, var(--ok) 45%, transparent 72%); }
+@media (prefers-reduced-motion: reduce) { .upd-ring, .upd-dot, .upd-steps li.active .dot { animation: none; } }

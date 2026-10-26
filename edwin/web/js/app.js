@@ -4,6 +4,7 @@ import { $, $$, h, api, toast, spark, chart, timeAgo } from "./ui.js";
 import { Mic, Player, BrowserSTT, chime } from "./audio.js";
 import { Reactor } from "./reactor.js";
 import { openSettings } from "./settings.js";
+import { showUpdating, resumeIfUpdating } from "./updating.js";
 
 const LS = {
   get: (k, d) => { try { const v = localStorage.getItem("edwin." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -63,6 +64,7 @@ async function boot() {
   await refreshState();
   wireUI();
   connect();
+  resumeIfUpdating();
   loadHistory();
   setMicMode(S.micMode, true);
   setInterval(tickClock, 1000); tickClock();
@@ -145,6 +147,7 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "status": if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "update": if (m.phase === "started") showUpdating({ from: m.from }); break;
     case "audio_devices":
       // Windows' default devices changed (Audio devices plugin): follow them if Edwin uses "Default" here
       if (!mic.prefs.deviceId && mic.ctx) mic.restart();

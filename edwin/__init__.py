@@ -1,6 +1,6 @@
 """Edwin — a personal J.A.R.V.I.S.-style assistant powered by Claude."""
 
-__version__ = "1.2.10"
+__version__ = "1.2.11"
 
 
 def _hide_console_windows() -> None:

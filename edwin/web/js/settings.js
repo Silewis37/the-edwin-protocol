@@ -2,6 +2,7 @@
 import { $, $$, h, api, toast, copyText, timeAgo } from "./ui.js";
 import { md, esc } from "./md.js";
 import { listDevices, INTERFACE_RE } from "./audio.js";
+import { showUpdating } from "./updating.js";
 
 let C = null;          // app context
 let draft = {};        // pending settings changes
@@ -602,7 +603,7 @@ async function updates(el, st) {
   const start = async (body) => {
     const r = await api("/api/update", { method: "POST", body });
     status.textContent = r.message || r.error || "";
-    if (r.ok) { toast("Updating", "Edwin will restart in about a minute. This page reconnects on its own."); setTimeout(() => location.reload(), 60000); }
+    if (r.ok) showUpdating({ from: r.from || d.version });
   };
   el.append(h("h3", {}, "Update Edwin"),
     h("p", {}, "Choose whichever is easiest:"),

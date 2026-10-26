@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import subprocess
 import sys
 
 from .base import Tool, ToolContext, ToolResult, schema
@@ -69,13 +68,13 @@ def tools(edwin) -> list[Tool]:
         return f"Edwin {__version__}. Update source: {src}. Say 'update yourself' to install the latest."
 
     async def update_self(a, ctx: ToolContext):
-        from ..updater import ROOT, detached
+
         cmd = [sys.executable, "-m", "edwin", "update"]
         if a.get("source"):
             cmd += ["--url" if a["source"].startswith("http") else "--zip", a["source"]]
+        from ..updater import start_background
         log = edwin.settings.data_path / "update.log"
-        with open(log, "w") as f:
-            subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, cwd=str(ROOT), **detached())
+        start_background(cmd, log, edwin.hub)
         return ("Update started in the background (backup first, then install, then restart). I'll be offline for "
                 f"a minute. Progress is written to {log}.")
 

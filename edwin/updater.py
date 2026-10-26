@@ -27,6 +27,16 @@ def say(msg: str) -> None:
     print(msg, flush=True)
 
 
+# Progress markers read by the HUD's "Edwin is updating" screen (GET /api/update/status).
+STEPS = [("backup", "Backing up the current version"), ("fetch", "Downloading the new version"),
+         ("libs", "Updating libraries"), ("plugins", "Updating plugin libraries"), ("engine", "Refreshing the browser engine"),
+         ("icons", "Refreshing shortcuts and icons"), ("restart", "Restarting Edwin")]
+
+
+def step(key: str) -> None:
+    print(f"@@STEP {key}", flush=True)
+
+
 def backups_dir() -> Path:
     from .config import get_settings
     d = get_settings().data_path / "backups"
@@ -133,6 +143,7 @@ def fetch(source: str | None) -> str:
 
 def reinstall() -> None:
     py = sys.executable
+    step("libs")
     say("Updating libraries …")
     subprocess.run([py, "-m", "pip", "install", "-q", "-e", str(ROOT)], check=False)
     req = ROOT / "requirements.txt"
@@ -140,15 +151,18 @@ def reinstall() -> None:
         subprocess.run([py, "-m", "pip", "install", "-q", "-r", str(req)], check=False)
     from .config import get_settings
     plugins = get_settings().data_path / "plugins"
+    step("plugins")
     for p in plugins.glob("*.py") if plugins.exists() else []:
         reqs = plugin_requirements(p)
         if reqs:
             subprocess.run([py, "-m", "pip", "install", "-q", *reqs], check=False)
+    step("engine")
     try:
         import playwright  # noqa: F401
         subprocess.run([py, "-m", "playwright", "install", "chromium"], check=False, capture_output=True)
     except ImportError:
         pass
+    step("icons")
     # refresh shortcut icons (runs the NEW code, so icon changes arrive with updates)
     subprocess.run([py, "-c", "from edwin.shortcuts import refresh; print(refresh())"], check=False, cwd=str(ROOT))
 
@@ -188,17 +202,25 @@ def update(source: str | None = None, restart: bool = True) -> str:
     from .config import get_settings
     source = source or get_settings().update_source or None
     old = __version__
-    b = backup()
-    say(f"Backed up the current version to {b}")
     try:
-        what = fetch(source)
-    except Exception:
-        say("Update failed — nothing was changed.")
+        step("backup")
+        b = backup()
+        say(f"Backed up the current version to {b}")
+        step("fetch")
+        try:
+            what = fetch(source)
+        except Exception:
+            say("Update failed — nothing was changed.")
+            raise
+        reinstall()
+        new = _read_version()
+        msg = f"Edwin {old} → {new} ({what})."
+        print(f"@@DONE {new}", flush=True)
+    except Exception as ex:
+        print(f"@@FAIL {(str(ex).splitlines()[0].rstrip(':') + '.') if str(ex) else type(ex).__name__}", flush=True)
         raise
-    reinstall()
-    new = _read_version()
-    msg = f"Edwin {old} → {new} ({what})."
     if restart:
+        step("restart")
         msg += " " + restart_service()
     return msg
 
@@ -207,8 +229,15 @@ def rollback() -> str:
     zips = sorted(backups_dir().glob("edwin-*.zip"))
     if not zips:
         raise RuntimeError("No backups found.")
-    _apply_zip_from_backup(zips[-1])
-    reinstall()
+    try:
+        step("fetch")
+        _apply_zip_from_backup(zips[-1])
+        reinstall()
+        print(f"@@DONE {_read_version()}", flush=True)
+    except Exception as ex:
+        print(f"@@FAIL {ex}", flush=True)
+        raise
+    step("restart")
     return f"Restored {zips[-1].name}. " + restart_service()
 
 
@@ -249,3 +278,51 @@ def detached() -> dict:
     if os.name == "nt":
         return {"creationflags": 0x00000008 | 0x00000200}  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
     return {"start_new_session": True}
+
+
+def status(log_path: Path) -> dict:
+    """Parse the update log into steps for the HUD."""
+    import time
+    if not log_path.exists():
+        return {"running": False, "steps": [], "started": 0}
+    txt = log_path.read_text(errors="replace")
+    seen, done_v, fail = [], None, None
+    for line in txt.splitlines():
+        if line.startswith("@@STEP "):
+            seen.append(line[7:].strip())
+        elif line.startswith("@@DONE "):
+            done_v = line[7:].strip()
+        elif line.startswith("@@FAIL "):
+            fail = line[7:].strip()
+    cur = seen[-1] if seen else ""
+    steps = []
+    for key, label in STEPS:
+        if fail and key == cur:
+            state = "failed"
+        elif key == cur and not (done_v and key != "restart"):
+            state = "active"
+        elif key in seen:
+            state = "done"
+        else:
+            state = "pending" if not done_v else ("skipped" if key != "restart" else "pending")
+        steps.append({"key": key, "label": label, "state": state})
+    age = time.time() - log_path.stat().st_mtime
+    running = bool(seen) and not fail and cur != "restart" and age < 900
+    tail = "\n".join(l for l in txt.splitlines() if not l.startswith("@@"))[-1500:]
+    return {"running": running, "steps": steps, "current": cur, "done": bool(done_v), "new_version": done_v,
+            "failed": bool(fail), "error": fail, "restarting": cur == "restart", "log": tail,
+            "started": log_path.stat().st_ctime, "age": age}
+
+
+def start_background(args: list[str], log_path: Path, hub=None) -> None:
+    """Run `edwin update …` detached (it outlives Edwin's restart) and tell open HUDs to show the update screen."""
+    from . import __version__
+    with open(log_path, "w") as f:
+        f.write("@@STEP backup\n")   # so the screen shows progress at once
+        f.flush()
+        subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT, cwd=str(ROOT), **detached())
+    if hub is not None:
+        try:
+            hub.broadcast_nowait({"type": "update", "phase": "started", "from": __version__})
+        except Exception:
+            pass
