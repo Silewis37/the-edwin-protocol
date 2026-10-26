@@ -114,6 +114,8 @@ class Scheduler:
                 result = await self._watch(j, spec)
             elif kind == "monitor":
                 result = await self._monitor(j, spec)
+            elif kind == "protocol" and spec.get("name", "").lower() == "update":
+                result = "update " + e.run_update_protocol(by="schedule")
             elif kind == "protocol" and e.standby_on:
                 result = "skipped (standby)"
                 e.standby_hold(f"Skipped the '{spec['name']}' protocol", "Edwin was on standby.")

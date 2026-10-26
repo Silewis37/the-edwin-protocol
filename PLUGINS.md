@@ -10,6 +10,7 @@ Pick whichever is easiest:
 |---|---|
 | **HUD** | Settings → **Plugins & updates** → *Upload a newer New-Edwin.zip* → **Install update**. Edwin restarts by himself if he runs as a service; on a desktop, close and reopen him. |
 | **Voice** | "Edwin, update yourself." (owner only, asks first). Uses the saved update link or git. |
+| **Update protocol** | "Edwin, **run update protocol**", typed or spoken: updates straight away with **no confirmation** (owner only). It can also be scheduled, e.g. "run the update protocol every night at 3 am". |
 | **Command line** | `edwin update --zip New-Edwin.zip` · `edwin update --url https://…/edwin.zip` · `edwin update` (git or saved link) |
 | **Roll back** | Settings → Plugins & updates → **Roll back last update**, or `edwin update --rollback` |
 | **Re-run the installer** | Unzip the new version over the old folder and run the installer again. Also fine. |

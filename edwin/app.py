@@ -218,6 +218,23 @@ class Edwin:
             await self.notify(self.settings.assistant_name, out.split("\n---")[0][:500], speak=False)
         return out
 
+    # ── update protocol ─────────────────────────────────────────────
+    def run_update_protocol(self, by: str = "") -> str:
+        """Start an update immediately (no confirmation). Callers check that the person is the owner."""
+        import sys
+        from .updater import start_background
+        if (self.data_path_update_log().exists()
+                and time.time() - self.data_path_update_log().stat().st_mtime < 60
+                and "@@STEP restart" not in self.data_path_update_log().read_text(errors="replace")
+                and "@@FAIL" not in self.data_path_update_log().read_text(errors="replace")):
+            return "already running"
+        self.db.log("protocol", {"name": "update", "by": by})
+        start_background([sys.executable, "-m", "edwin", "update"], self.data_path_update_log(), self.hub)
+        return "started"
+
+    def data_path_update_log(self):
+        return self.settings.data_path / "update.log"
+
     # ── standby ─────────────────────────────────────────────────────
     @property
     def standby_on(self) -> bool:

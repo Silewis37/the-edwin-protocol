@@ -30,6 +30,8 @@ STANDBY_ON = re.compile(r"^(please\s+|ok(ay)?\s+)?(((go|switch|put yourself)\s+(
 WAKE_UP = re.compile(r"^(please\s+|ok(ay)?\s+)?(wake up|i'?m back|we'?re back|resume|come back online|back online|"
                      r"come online|(end|exit|leave|cancel)\s+stand[\s-]?by|stand[\s-]?by off|you there|"
                      r"rise and shine|time to work)" + _TAIL, re.I)
+UPDATE_PROTOCOL = re.compile(r"^(please\s+|ok(ay)?\s+)?((run|engage|initiate|execute|start|activate|begin|launch)\s+)?"
+                             r"(the\s+)?['\"“]?update['\"”]?\s+protocol(\s+now)?" + _TAIL, re.I)
 ACKS = ["Yes, {h}?", "At your service, {h}.", "{H}?", "I'm listening.", "Go ahead, {h}."]
 
 
@@ -261,9 +263,27 @@ class VoicePipeline:
 
         await self.run_turn(client, text, person, source=source)
 
+    async def update_protocol(self, client: "Client", person: Person, source: str) -> None:
+        """'Run update protocol': update now, no confirmation — owner only."""
+        e = self.edwin
+        h = person.honorific or e.settings.honorific
+        if person.role != "owner":
+            await say(e, client.id, "Only the owner can run the update protocol.")
+            await e.hub.emit({"type": "notification", "title": "Update protocol", "body": "Owner only."}, client_id=client.id)
+            return
+        state = e.run_update_protocol(by=person.name)
+        line = (f"Update protocol engaged, {h}. I'll be back in a minute or two." if state == "started"
+                else f"An update is already running, {h}.")
+        await e.hub.emit({"type": "protocol", "name": "update"}, client_id=client.id)
+        if source == "voice" or getattr(client, "speak_typed", False):
+            await say(e, client.id, line)
+
     async def run_turn(self, client: "Client", text: str, person: Person, *, source: str = "text",
                        images: list | None = None, deep: bool = False, focus: str | None = None) -> str:
         e = self.edwin
+        if UPDATE_PROTOCOL.match(text.strip()):
+            await self.update_protocol(client, person, source)
+            return ""
         self.stop_speaking(client.id)
         if e.agent.is_busy(client.session_id):
             e.agent.cancel(client.session_id)   # barge-in: the newest request wins

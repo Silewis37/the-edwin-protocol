@@ -30,6 +30,10 @@ BUILTIN = {
         "List open items and tomorrow's first commitments.",
         "Tomorrow's weather. Suggest one thing to prepare tonight.",
     ]),
+    "update": ("Update Edwin to the newest version right away — no confirmation (owner only). "
+               "Say \"run update protocol\".", [
+        "Handled by Edwin directly: back up, install the newest version, restart. The update screen shows progress.",
+    ]),
     "diagnostics": ("Full self-check of Edwin's systems.", [
         "Call system_status and report: model connectivity, voice (speech-to-text, text-to-speech, speaker "
         "recognition), browser, integrations enabled/configured, scheduler, presence sensors, disk/CPU/memory, "

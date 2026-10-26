@@ -70,6 +70,14 @@ def tools(edwin) -> list[Tool]:
         if not p:
             names = ", ".join(r["name"] for r in protocols.list_protocols(db))
             return ToolResult(f"No protocol called '{a['name']}'. Available: {names}", is_error=True)
+        if p["name"] == "update":
+            if ctx.person.role != "owner":
+                return ToolResult("Only the owner can run the update protocol.", is_error=True)
+            state = edwin.run_update_protocol(by=ctx.person.name)
+            await ctx.emit({"type": "protocol", "name": "update"})
+            return ("Update started (no confirmation needed for the update protocol). Tell the user in one short "
+                    "sentence that you're updating and will be back in a minute or two." if state == "started"
+                    else "An update is already running.")
         await ctx.emit({"type": "protocol", "name": p["name"]})
         db.log("protocol", {"name": p["name"], "by": ctx.person.name})
         steps = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(p["steps"]))
