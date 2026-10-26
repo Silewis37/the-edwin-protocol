@@ -24,8 +24,15 @@
 6. Edwin → Settings → **Integrations** → *Gmail, Calendar & Sheets* → **Setup & settings** → paste both → **Save** → **Connect Google**.
 7. Google warns **"Google hasn't verified this app"** — expected for your own private app. Click **Advanced → Go to Edwin (unsafe)** → tick all permissions → **Continue**. You'll see "Google connected".
 
+**Several accounts (e.g. Main office, AP, Personal).** One Google Cloud app covers all of them:
+1. On Google's consent screen (**Audience**), the user type must be **External**. Apps set to *Internal* only allow accounts from one Workspace company. While the app is in *Testing*, add **every** address you'll connect under **Test users**.
+2. In Edwin → *Gmail, Calendar & Sheets*, type a **nickname** ("Main office") → **Connect Google** → pick that account in Google's chooser. Repeat with "AP", "Personal" and so on, via **Add another Google account**.
+3. Choose the **Default** account. Sending, drafts and new events use it unless you name another one ("send it from AP", "put it on my personal calendar"). Searches ("anything new in my inbox?") and calendar views cover **all** accounts and label each result.
+4. Rename or remove accounts on the same card, or by voice: "Call the AP account Accounts Payable", "Make Main office my default".
+5. **Business (Google Workspace) addresses:** if Google says the app is blocked by your organisation, the Workspace admin (maybe you) opens admin.google.com → Security → Access and data control → **API controls** → Manage third-party app access → add the Edwin client ID → **Trusted**.
+
 **Avoid weekly reconnects:** apps in *Testing* lose access after 7 days. In Google Auth Platform → **Audience** → **Publish app** → confirm. You don't need Google's verification for personal use. (If publishing isn't allowed for your account, stay in Testing and press **Reconnect** weekly.)
 
-**Test it:** "Anything important in my inbox?" · "Summarise unread mail from today" · "Draft a reply to Mike saying Thursday works" · "What's on tomorrow?" · "Find an hour free on Friday afternoon" · "Book lunch with Sam Friday at noon" · "Read the totals column from <sheet link>" · "Add today's sales of 1,240 to my sales sheet"
+**Test it:** "Anything important in my inbox?" · "Anything new in the AP inbox?" · "Send that from my personal account" · "Summarise unread mail from today" · "Draft a reply to Mike saying Thursday works" · "What's on tomorrow?" · "Find an hour free on Friday afternoon" · "Book lunch with Sam Friday at noon" · "Read the totals column from <sheet link>" · "Add today's sales of 1,240 to my sales sheet"
 
 **Troubleshooting:** *access blocked / 403* → add yourself as a test user (step 4) and make sure all three APIs are enabled (step 3). *redirect_uri_mismatch* → the URI in step 5 must match exactly (including `http` vs `https` and port 8750). To revoke: myaccount.google.com → Security → Third-party access → Edwin → Remove.

@@ -275,6 +275,11 @@ class Edwin:
             extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
         if session_id.startswith("tmp-"):
             extra.append("TEMPORARY CHAT: don't save memories from this conversation and don't reference it later.")
+        gaccts = self.oauth.accounts("google") if person.role != "guest" else []
+        if len(gaccts) > 1:
+            extra.append("# Google accounts (pass account=<nickname> to Gmail/Calendar tools; searches cover all)\n" +
+                         "\n".join(f"- {a['label']}" + (f" <{a['email']}>" if a.get("email") else "") +
+                                    (" (default)" if a.get("default") else "") for a in gaccts))
         if self.db.kv_get("privacy_mode", False):
             extra.append("PRIVACY LOCKDOWN is active: owner-only, microphones muted.")
         if person.role == "guest":
@@ -322,7 +327,7 @@ class Edwin:
             "browser": "ready" if self.browser.page else ("available" if self.browser.available else self.browser.error),
             "integrations": {i["id"]: ("on" if i["enabled"] else ("needs setup" if i["switched_on"] else "off"))
                              for i in integrations.status(s)},
-            "google": "connected" if self.oauth.connected("google") else "not connected",
+            "google": (", ".join(a["label"] for a in self.oauth.accounts("google")) or "not connected"),
             "quickbooks": "connected" if self.oauth.connected("quickbooks") else "not connected",
             "telegram": self.telegram.status, "discord_bot": self.discord.status, "mcp": self.mcp.status,
             "presence": {"devices": len(self.presence.devices()), "lan_scan": s.presence_lan_scan,

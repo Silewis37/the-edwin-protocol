@@ -133,7 +133,8 @@ async def state(request: Request):
         "usage": e.usage_today(), "sessions": e.sessions.list()[:30], "voices": EDGE_VOICES,
         "stt_available": e.stt.available and e.settings.stt_provider == "whisper",
         "speaker_backend": e.people.engine.backend, "privacy": e.db.kv_get("privacy_mode", False),
-        "oauth": {"google": e.oauth.connected("google"), "quickbooks": e.oauth.connected("quickbooks"),
+        "oauth": {"google": e.oauth.connected("google"), "google_accounts": e.oauth.accounts("google"),
+                  "quickbooks": e.oauth.connected("quickbooks"),
                   "quickbooks_info": e.oauth.info("quickbooks")},
         "public_url": e.public_url(), "enroll_phrases": ENROLL_PHRASES,
         "api_catalog": _catalog_summary(),
@@ -659,7 +660,7 @@ async def update_status(request: Request):
 async def oauth_start(provider: str, request: Request):
     authed(request)
     try:
-        return RedirectResponse(edwin.oauth.authorize_url(provider))
+        return RedirectResponse(edwin.oauth.authorize_url(provider, request.query_params.get("account", "")))
     except Exception as ex:
         return HTMLResponse(f"<h3>{ex}</h3>", status_code=400)
 
@@ -670,12 +671,15 @@ async def oauth_callback(provider: str, request: Request, code: str = "", state:
     if error:
         return HTMLResponse(f"<h3>Connection cancelled: {error}</h3><p><a href='/'>Back to Edwin</a></p>")
     try:
-        await edwin.oauth.exchange(provider, code, state, {"realm_id": realmId} if realmId else None)
+        acct = await edwin.oauth.exchange(provider, code, state, {"realm_id": realmId} if realmId else None)
     except Exception as ex:
         return HTMLResponse(f"<h3>Connection failed</h3><pre>{ex}</pre><p><a href='/'>Back to Edwin</a></p>", 400)
     edwin.hub.broadcast_nowait({"type": "settings"})
+    import html as _h
+    what = (f"{_h.escape(acct['label'])} ({_h.escape(acct.get('email') or 'Google')})" if isinstance(acct, dict)
+            else provider.title())
     return HTMLResponse(f"<body style='background:#02060c;color:#7fe9ff;font-family:sans-serif;padding:40px'>"
-                        f"<h2>{provider.title()} connected.</h2><p>You can close this tab.</p>"
+                        f"<h2>{what} connected.</h2><p>You can close this tab.</p>"
                         f"<script>setTimeout(()=>location='/',1500)</script></body>")
 
 
@@ -694,8 +698,28 @@ async def qb_manual(request: Request):
 @app.post("/api/oauth/{provider}/disconnect")
 async def oauth_disconnect(provider: str, request: Request):
     authed(request)
-    edwin.oauth.disconnect(provider)
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    edwin.oauth.disconnect(provider, b.get("account") or None)
     return {"ok": True}
+
+
+@app.post("/api/oauth/{provider}/accounts")
+async def oauth_accounts(provider: str, request: Request):
+    """Rename an account or make it the default: {"action": "rename"|"default", "account": slug, "label": "AP"}."""
+    authed(request)
+    b = await request.json()
+    try:
+        if b.get("action") == "rename":
+            edwin.oauth.rename(provider, b["account"], b["label"])
+        elif b.get("action") == "default":
+            edwin.oauth.set_default(provider, b["account"])
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+    edwin.hub.broadcast_nowait({"type": "settings"})
+    return {"ok": True, "accounts": edwin.oauth.accounts(provider)}
 
 
 # ── WebSocket: the live channel ─────────────────────────────────────

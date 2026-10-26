@@ -398,7 +398,7 @@ function integCard(i, st) {
   if (flds.children.length) details.append(flds, h("button", { class: "btn small primary", style: "margin-top:10px", onclick: async () => {
     await api(`/api/integrations/${i.id}`, { method: "POST", body: { fields: local } }); toast(`${i.name} saved`); render();
   } }, "Save"));
-  if (i.id === "google") details.append(oauthBox("google", st.oauth.google, "Connect Google"));
+  if (i.id === "google") details.append(googleAccounts(st.oauth.google_accounts || []));
   if (i.id === "quickbooks") details.append(oauthBox("quickbooks", st.oauth.quickbooks, "Connect QuickBooks"), qbManual());
   if (i.id === "discord_bot") details.append(h("div", { class: "setup" }, h("b", {}, "Status: "), st.discord?.status || "off",
     st.discord?.invite ? h("div", { style: "margin-top:6px" }, h("a", { class: "btn small primary", href: st.discord.invite, target: "_blank", rel: "noopener" }, "Add Edwin to a server")) : null));
@@ -408,6 +408,33 @@ function integCard(i, st) {
     h("div", { class: "integ-desc" }, i.description),
     h("div", { class: "integ-meta" }, `Cost: ${i.cost}${i.hint ? ` · Try: ${i.hint}` : ""}`),
     details, guide);
+}
+// Several Google accounts, each with a nickname ("Main office", "AP", "Personal")
+function googleAccounts(list) {
+  const box = h("div", { class: "setup", style: "margin-top:12px" });
+  box.append(h("b", {}, list.length ? `Connected Google accounts (${list.length})` : "No Google accounts connected yet"));
+  for (const a of list) {
+    const label = h("input", { value: a.label, style: "max-width:180px", "aria-label": "Nickname" });
+    box.append(h("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap;gap:8px" },
+      label, h("span", { class: "tiny" }, a.email || "email unknown"),
+      a.default ? h("span", { class: "pill on" }, "Default") : h("button", { class: "btn small", onclick: async () => {
+        await api("/api/oauth/google/accounts", { method: "POST", body: { action: "default", account: a.slug } }); render(); } }, "Make default"),
+      h("button", { class: "btn small", onclick: async () => {
+        const r = await api("/api/oauth/google/accounts", { method: "POST", body: { action: "rename", account: a.slug, label: label.value.trim() } });
+        r.ok ? toast("Renamed", label.value) : toast("Couldn't rename", r.error, "high"); render(); } }, "Save name"),
+      h("a", { class: "btn small", href: `/api/oauth/google/start?account=${encodeURIComponent(a.label)}` }, "Reconnect"),
+      h("button", { class: "btn small danger", onclick: async () => {
+        if (!confirm(`Disconnect ${a.label}${a.email ? ` (${a.email})` : ""}?`)) return;
+        await api("/api/oauth/google/disconnect", { method: "POST", body: { account: a.slug } }); render(); } }, "Disconnect")));
+  }
+  const nick = h("input", { placeholder: list.length ? "Nickname, e.g. AP or Personal" : "Nickname, e.g. Main office", style: "max-width:240px" });
+  box.append(
+    h("div", { class: "row", style: "margin-top:12px;flex-wrap:wrap;gap:8px" }, nick,
+      h("button", { class: "btn small primary", onclick: () => {
+        if (!nick.value.trim()) { toast("Give the account a nickname first", "e.g. Main office, AP, Personal"); return; }
+        location.href = `/api/oauth/google/start?account=${encodeURIComponent(nick.value.trim())}`; } }, list.length ? "Add another Google account" : "Connect Google")),
+    h("p", { class: "tiny" }, "Google shows its account chooser — pick the account that matches the nickname. Searches and calendar views cover every account; sending and new events use the default unless you name one (\"send it from AP\"). Each extra account must be added as a test user on your Google consent screen (see the guide)."));
+  return box;
 }
 function oauthBox(provider, connected, label) {
   return h("div", { class: "row", style: "margin-top:12px" },

@@ -148,7 +148,8 @@ CATALOG: list[Integration] = [
     # ── Business ───────────────────────────────────────────────────
     Integration("google", "Gmail, Calendar & Sheets", "Business",
                 "Search, read and summarise mail; draft replies; send with your approval. View, create and move "
-                "calendar events; find free time. Read and append rows in Google Sheets.",
+                "calendar events; find free time. Read and append rows in Google Sheets. Connect several accounts "
+                "(e.g. Main office, AP, Personal) — each with its own nickname.",
                 needs=["google_client_id", "google_client_secret"],
                 setup="One-time, ~10 minutes, free — see INSTALL.md → Google. Then press Connect Google.",
                 fields=[F("google_client_id", "OAuth client ID"), F("google_client_secret", "OAuth client secret", "secret"),
