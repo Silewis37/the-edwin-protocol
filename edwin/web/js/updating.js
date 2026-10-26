@@ -30,7 +30,8 @@ export function showUpdating({ from = "" } = {}) {
   const logPre = h("pre", { class: "upd-log" }, "");
   const actions = h("div", { class: "upd-actions" });
   const box = h("div", { class: "upd-box", role: "status", "aria-live": "polite" },
-    h("div", { class: "upd-core" }, h("div", { class: "upd-ring" }), h("div", { class: "upd-ring r2" }), h("div", { class: "upd-dot" })),
+    h("div", { class: "upd-core" }, h("div", { class: "upd-ring" }), h("div", { class: "upd-ring r2" }), h("div", { class: "upd-dot" }),
+      h("div", { class: "upd-check", html: '<svg viewBox="0 0 96 96" aria-hidden="true"><circle class="c" cx="48" cy="48" r="40"/><path class="k" d="M30 49 l12 12 l24 -26"/></svg>' })),
     title, sub,
     h("div", { class: "upd-bar" }, bar),
     h("ol", { class: "upd-steps" }, ...ORDER.map((k) => rows[k])),
@@ -72,8 +73,8 @@ export function showUpdating({ from = "" } = {}) {
     bar.style.width = "100%";
     el.classList.add("finished");
     title.textContent = version ? `Updated to Edwin ${version}` : "Edwin is back";
-    sub.textContent = "Reloading…";
-    setTimeout(() => location.reload(), 2200);
+    sub.textContent = "Back online. Reloading…";
+    setTimeout(() => location.reload(), 3000);   // time to see the check mark
   };
 
   const close = () => { stopped = true; el.remove(); active = null; };

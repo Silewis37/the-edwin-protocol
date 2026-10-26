@@ -402,8 +402,23 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
 .upd-actions:empty { display: none; }
 .updating.failed .upd-ring, .updating.failed .upd-dot { animation: none; border-top-color: var(--alert); }
 .updating.failed .upd-dot { background: radial-gradient(circle, #ffd2cc, var(--alert) 45%, transparent 72%); }
-.updating.finished .upd-ring { border-top-color: var(--ok); }
-.updating.finished .upd-dot { background: radial-gradient(circle, #e9fff5, var(--ok) 45%, transparent 72%); }
+/* finished: the spinner collapses into a drawn check mark */
+.upd-check { position: absolute; inset: 0; opacity: 0; transform: scale(0.6); pointer-events: none; }
+.upd-check svg { width: 100%; height: 100%; }
+.upd-check .c { fill: rgba(107, 240, 180, 0.10); stroke: var(--ok); stroke-width: 3; stroke-dasharray: 252; stroke-dashoffset: 252; }
+.upd-check .k { fill: none; stroke: var(--ok); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 60; stroke-dashoffset: 60; filter: drop-shadow(0 0 6px rgba(107, 240, 180, 0.7)); }
+.updating.finished .upd-ring, .updating.finished .upd-dot { animation: none; opacity: 0; transform: scale(0.4);
+  transition: opacity 0.35s ease, transform 0.35s ease; }
+.updating.finished .upd-check { opacity: 1; transform: scale(1); transition: opacity 0.3s ease 0.2s, transform 0.45s cubic-bezier(.2, 1.4, .4, 1) 0.2s; }
+.updating.finished .upd-check .c { animation: upd-draw 0.6s ease-out 0.3s forwards; }
+.updating.finished .upd-check .k { animation: upd-draw 0.45s ease-out 0.75s forwards; }
+.updating.finished .upd-box { border-color: rgba(107, 240, 180, 0.55); box-shadow: 0 0 60px rgba(107, 240, 180, 0.14);
+  transition: border-color 0.5s ease, box-shadow 0.5s ease; }
+@keyframes upd-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .updating.finished .upd-check .c, .updating.finished .upd-check .k { animation: none; stroke-dashoffset: 0; }
+}
 @media (prefers-reduced-motion: reduce) { .upd-ring, .upd-dot, .upd-steps li.active .dot { animation: none; } }
 
 /* ── standby ─────────────────────────────────────────────────────── */
