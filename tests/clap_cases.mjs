@@ -19,5 +19,10 @@ b = buf(6); speech(b, 0.5, 4); cases.push(["speech", run(b), 0]);
 b = buf(6); music(b, 0.5, 5); cases.push(["music with a beat", run(b), 0]);
 b = buf(4); slam(b, 1.5); slam(b, 2.0); cases.push(["two door slams (ringing)", run(b), 0]);
 b = buf(8); speech(b, 0.5, 2); clap(b, 4.0); clap(b, 4.4); cases.push(["talk, then double clap", run(b), 1]);
+// claps that ring on in the room (like the owner's recordings: tail audible for 150-350 ms), pairs ~0.45 s apart
+function ringing(b, t, amp = 0.35) { const s = Math.round(t * SR); for (let i = 0; i < 0.45 * SR && s + i < b.length; i++) b[s + i] += amp * rnd() * (0.8 * Math.exp(-i / (0.010 * SR)) + 0.2 * Math.exp(-i / (0.13 * SR))); }
+b = buf(4); ringing(b, 1.0); ringing(b, 1.45); cases.push(["ringing double clap (room echo)", run(b), 1]);
+b = buf(6); ringing(b, 0.8); ringing(b, 1.25); ringing(b, 2.2); ringing(b, 2.65); cases.push(["two ringing double claps 1.4 s apart (2.5 s pause after the first)", run(b), 1]);
+b = buf(6); for (let k = 0; k < 7; k++) ringing(b, 0.8 + k * 0.6); cases.push(["steady clapping every 0.6 s", run(b), 0]);
 let bad = 0; for (const [n, got, want] of cases) { const ok = got === want; bad += !ok; console.log(ok ? "OK " : "BAD", n, "→", got); }
 console.log("bad:", bad);

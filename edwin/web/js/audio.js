@@ -20,6 +20,7 @@ export class ClapDetector {
     this.lastLoud = -1e9;      // last time anything was clearly above the floor
     this.loudStart = -1e9;     // start of the current loud run
     this.prevLoudEnd = -1e9;   // end of the loud run before it
+    this.onsets = [];          // times of recent NEW sharp sounds (a fading clap tail isn't one)
     this.cool = 0;
     this.sens = 0;             // -5 … +5 (from the listening-sensitivity slider)
     this.training = null;      // list of measured claps while training
@@ -47,6 +48,9 @@ export class ClapDetector {
       const n = this.pendingNear; this.pendingNear = null; this.dbg("reject", { why: n.why, peak: n.peak });
     }
     const jump = db - Math.min(...this.hist);              // rise over the last 15 ms (real mics smear the attack)
+    if (!this.cand && jump > 12 && db > this.floor + 15 && db - this.prev > 5) {
+      this.onsets.push(t); if (this.onsets.length > 40) this.onsets.shift();
+    }
     // while training, accept anything clap-like so we can measure it
     const P = tr ? { rise: 10, minPeak: -60, ringDrop: 99, decayMax: 220 } : this.p;
     const rise = P.rise - this.sens;
@@ -74,7 +78,8 @@ export class ClapDetector {
       // sharp onset. When did the room last make noise? Ignore the clap's own lead-in (browser voice processing
       // smears the attack over ~10 ms), i.e. a loud run that only started in the last 20 ms.
       this.pendingNear = null;
-      const before = t - this.loudStart <= 20 ? this.prevLoudEnd : this.lastLoud;
+      // the last new sound before this clap's own lead-in (its first 25 ms)
+      const before = this.onsetBefore(t - 25);
       this.cand = { at: t, peak: db, floor: this.floor, before };
     } else if (db > this.floor + 12) {
       if (jump > 12 && db - this.prev > 5 && t - this.lastNear > 400 && !tr) {
@@ -94,13 +99,15 @@ export class ClapDetector {
     // two claps, then stillness → fire (wait longer than the rhythm so a third clap can cancel it)
     if (this.claps.length === 2 && !this.cand &&
         t - this.claps[1] > Math.min(950, Math.max(350, (this.claps[1] - this.claps[0]) * 1.4))) {
-      if (this.lastLoud <= this.claps[1] + 160) { this.cool = t + 2500; this.dbg("double", {}); this.onDouble(); }
+      if (!this.onsetBetween(this.claps[1] + 25, t)) { this.cool = t + 2500; this.dbg("double", {}); this.onDouble(); }
       else this.dbg("reject", { why: "other sound right after the second clap" });
       this.claps = [];
     }
     if (this.claps.length === 1 && t - this.claps[0] > this.p.maxGap + 100) this.claps = [];
   }
   push(db) { this.prev = db; this.hist.shift(); this.hist.push(db); }
+  onsetBefore(t) { for (let i = this.onsets.length - 1; i >= 0; i--) if (this.onsets[i] < t) return this.onsets[i]; return -1e9; }
+  onsetBetween(a, b) { return this.onsets.some((x) => x > a && x < b); }
   markLoud(t) {
     if (t - this.lastLoud > 10) { this.prevLoudEnd = this.lastLoud; this.loudStart = t; }
     this.lastLoud = t;
@@ -117,13 +124,16 @@ export class ClapDetector {
       const first = this.first || {};
       // the two claps of a double clap sound alike (same hands, same distance); random clicks don't
       const alike = Math.abs(peak - (first.peak ?? peak)) <= (this.p.pairDb || 9) &&
-        Math.abs(decay - (first.decay ?? decay)) <= Math.max(20, (first.decay ?? decay) * 0.8);
+        Math.abs(decay - (first.decay ?? decay)) <= Math.max(45, (first.decay ?? decay) * 1.2);
       if (gap < this.p.minGap || gap > this.p.maxGap || !alike) {
         this.dbg("reject", { why: !alike ? "the two claps sounded too different" : `claps ${Math.round(gap)} ms apart (needs ${this.p.minGap}–${this.p.maxGap})` });
         this.claps = [at]; this.first = { peak, decay }; return;
       }
       // nothing loud between the two claps (other than the first clap's own tail)
-      if (before > this.claps[0] + 160) { this.claps = at - before >= 250 ? [at] : []; this.first = { peak, decay }; return; }
+      if (before > this.claps[0] + 25) {
+        this.dbg("reject", { why: "another sound came between the two claps" });
+        this.claps = at - before >= 250 ? [at] : []; this.first = { peak, decay }; return;
+      }
       this.claps.push(at);
     } else if (this.claps.length >= 2) {
       this.dbg("reject", { why: "three or more claps — clap exactly twice" });
@@ -150,11 +160,14 @@ export class ClapDetector {
     const q = (arr, f) => { const a = [...arr].sort((x, y) => x - y); return a[Math.max(0, Math.min(a.length - 1, Math.floor(f * (a.length - 1))))]; };
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const prof = {
-      rise: Math.round(clamp(q(c.map((x) => x.rise), 0.1) - 6, 10, 26)),
-      minPeak: Math.round(clamp(q(c.map((x) => x.peak), 0.1) - 8, -60, -20)),
-      decayMax: Math.round(clamp(q(c.map((x) => x.decay), 0.9) * 1.8 + 25, 70, 200)),
-      ringDrop: Math.round(clamp(q(c.map((x) => x.drop5), 0.9) + 3, 6, 20)),
-      pairDb: Math.round(clamp((q(c.map((x) => x.peak), 0.9) - q(c.map((x) => x.peak), 0.1)) + 5, 6, 12)),
+      // loudness and shape: only ever LOOSEN the defaults (to fit soft or ringing claps), never tighten them —
+      // one short training session doesn't show the full range of someone's claps
+      rise: Math.round(Math.min(CLAP_DEFAULTS.rise, clamp(q(c.map((x) => x.rise), 0.1) - 6, 10, 26))),
+      minPeak: Math.round(Math.min(CLAP_DEFAULTS.minPeak, clamp(q(c.map((x) => x.peak), 0.1) - 12, -60, -20))),
+      decayMax: Math.round(Math.max(CLAP_DEFAULTS.decayMax, clamp(q(c.map((x) => x.decay), 0.9) * 1.8 + 25, 70, 220))),
+      ringDrop: Math.round(Math.max(CLAP_DEFAULTS.ringDrop, clamp(q(c.map((x) => x.drop5), 0.9) + 4, 6, 20))),
+      pairDb: Math.round(Math.max(9, clamp((q(c.map((x) => x.peak), 0.9) - q(c.map((x) => x.peak), 0.1)) + 5, 6, 14))),
+      // rhythm: learned, with generous margins (this is what separates your double clap from other sounds)
       minGap: Math.round(clamp(Math.min(...gaps) * 0.6, 120, 400)),
       maxGap: Math.round(clamp(Math.max(...gaps) * 1.5, 400, 1000)),
       trained: Date.now(), claps: c.length,
