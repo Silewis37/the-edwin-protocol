@@ -156,6 +156,7 @@ function voice(el, st) {
       field("elevenlabs_api_key", "ElevenLabs key", "secret"), field("elevenlabs_voice_id", "ElevenLabs voice ID"),
       field("openai_api_key", "OpenAI key", "secret"), field("openai_tts_voice", "OpenAI voice", "select", { options: ["onyx", "ash", "echo", "fable", "sage", "alloy", "coral", "nova", "shimmer", "ballad"] }),
     ),
+    voiceFxField(),
     browserVoiceField(),
     h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn", onclick: preview }, "Preview voice"),
       h("span", { class: "tiny" }, "Save first to preview a newly chosen voice.")),
@@ -605,6 +606,29 @@ async function advanced(el, st) {
   const u = await api("/api/usage?days=14");
   el.append(h("h3", {}, "Spend, last 14 days"), u.days.length ? h("table", { class: "list-table" }, h("tr", {}, ...["Day", "Cost", "Tokens in", "Tokens out", "Searches"].map((x) => h("th", {}, x))),
     ...u.days.map((d) => h("tr", {}, h("td", {}, d.d), h("td", {}, `$${d.c.toFixed(3)}`), h("td", {}, d.i.toLocaleString()), h("td", {}, d.o.toLocaleString()), h("td", {}, d.w)))) : h("p", { class: "empty" }, "No usage yet."));
+}
+
+// J.A.R.V.I.S. voice: preset + optional effect (effect is per device)
+function voiceFxField() {
+  const cur = C.LS.get("voiceFx", "off");
+  const sel = h("select", { "aria-label": "Voice effect" },
+    h("option", { value: "off", selected: cur === "off" }, "None — the plain voice"),
+    h("option", { value: "jarvis", selected: cur === "jarvis" }, "J.A.R.V.I.S. — crisp, faint shimmer, small room"));
+  sel.onchange = () => { C.LS.set("voiceFx", sel.value); C.player.ensure(); C.player.setFx(sel.value); toast("Voice effect", sel.selectedOptions[0].textContent); };
+  const preset = (voice, rate, pitch, label) => async () => {
+    await api("/api/settings", { method: "POST", body: { tts_provider: "edge", tts_voice: voice, tts_rate: rate, tts_pitch: pitch } });
+    C.LS.set("voiceFx", "jarvis"); C.player.ensure(); C.player.setFx("jarvis");
+    toast(`${label} preset applied`, `${voice.replace("en-GB-", "").replace("Neural", "")}, speed ${rate}, pitch ${pitch}, J.A.R.V.I.S. effect. Press Preview voice.`);
+    render();
+  };
+  return h("div", { class: "setup", style: "margin-top:12px" },
+    h("b", {}, "J.A.R.V.I.S. voice"),
+    h("p", { class: "tiny" }, "The closest free Microsoft voices to the films' J.A.R.V.I.S.: Ryan (crisp, precise — closest overall) or Thomas (lower and more mature). The effect adds the clean, slightly digital polish of an AI speaking through workshop speakers. It applies to Microsoft and other server voices, not the browser voice."),
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;margin-top:6px" },
+      h("button", { class: "btn small primary", onclick: preset("en-GB-RyanNeural", "+3%", "-3Hz", "J.A.R.V.I.S.") }, "Apply J.A.R.V.I.S. preset (Ryan)"),
+      h("button", { class: "btn small", onclick: preset("en-GB-ThomasNeural", "+8%", "+2Hz", "J.A.R.V.I.S. (Thomas)") }, "Alternative (Thomas)"),
+      h("button", { class: "btn small", onclick: preview }, "Preview voice")),
+    h("div", { class: "field", style: "margin-top:10px" }, h("label", {}, "Voice effect (this device)"), sel));
 }
 
 // Browser voice (used when the voice engine is "Browser voice"): saved per device

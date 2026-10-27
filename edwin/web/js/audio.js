@@ -405,6 +405,41 @@ export class Player {
     this.gain = this.ctx.createGain();
     this.gain.connect(this.analyser).connect(this.ctx.destination);
     this.data = new Uint8Array(this.analyser.frequencyBinCount);
+    let fx = "off";
+    try { fx = JSON.parse(localStorage.getItem("edwin.voiceFx") || '"off"'); } catch {}
+    this.setFx(fx);
+  }
+
+  // Optional voice effect. "jarvis": the clean, slightly digital polish of an AI voice in a workshop —
+  // tighter low end, crisp presence, a faint shimmer and a short room. Subtle on purpose.
+  setFx(mode) {
+    this.fxMode = mode || "off";
+    if (!this.ctx) return;
+    try { this.input?.disconnect(); } catch {}
+    (this.fxNodes || []).forEach((n) => { try { n.stop?.(); n.disconnect(); } catch {} });
+    this.fxNodes = [];
+    if (this.fxMode !== "jarvis") { this.input = this.gain; return; }
+    const c = this.ctx, keep = (n) => (this.fxNodes.push(n), n);
+    const input = keep(c.createGain());
+    const hp = keep(new BiquadFilterNode(c, { type: "highpass", frequency: 110, Q: 0.7 }));
+    const low = keep(new BiquadFilterNode(c, { type: "lowshelf", frequency: 250, gain: -1.5 }));
+    const pres = keep(new BiquadFilterNode(c, { type: "peaking", frequency: 3000, Q: 0.9, gain: 3 }));
+    const air = keep(new BiquadFilterNode(c, { type: "highshelf", frequency: 7500, gain: 2.5 }));
+    const comp = keep(new DynamicsCompressorNode(c, { threshold: -20, ratio: 3, attack: 0.003, release: 0.15, knee: 6 }));
+    input.connect(hp).connect(low).connect(pres).connect(air).connect(comp);
+    const out = keep(c.createGain()); out.connect(this.gain);
+    const dry = keep(new GainNode(c, { gain: 0.92 })); comp.connect(dry).connect(out);
+    // shimmer: a very light, slowly modulated doubling (chorus)
+    const dly = keep(new DelayNode(c, { delayTime: 0.012, maxDelayTime: 0.05 }));
+    const lfo = keep(new OscillatorNode(c, { frequency: 0.3 })), depth = keep(new GainNode(c, { gain: 0.0012 }));
+    lfo.connect(depth).connect(dly.delayTime); lfo.start();
+    const sh = keep(new GainNode(c, { gain: 0.12 })); comp.connect(dly).connect(sh).connect(out);
+    // short room: generated 0.4 s impulse
+    const len = Math.floor(c.sampleRate * 0.4), ir = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    const conv = keep(new ConvolverNode(c, { buffer: ir })), wet = keep(new GainNode(c, { gain: 0.1 }));
+    comp.connect(conv).connect(wet).connect(out);
+    this.input = input;
   }
   unlock() { this.ensure(); if (this.ctx.state === "suspended") this.ctx.resume(); if (this.sinkId) this.setSink(this.sinkId); }
 
@@ -454,7 +489,7 @@ export class Player {
         const buf = await this.ctx.decodeAudioData(bytes.buffer);
         await new Promise((res) => {
           const src = this.ctx.createBufferSource();
-          src.buffer = buf; src.connect(this.gain); src.onended = res;
+          src.buffer = buf; src.connect(this.input || this.gain); src.onended = res;
           this.current = src; src.start();
         });
       } else {
