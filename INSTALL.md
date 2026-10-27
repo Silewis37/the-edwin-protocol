@@ -511,7 +511,7 @@ From a terminal: `edwin chat --server https://your-edwin-address --token YOUR_TO
 
 ## 14b. Local AI with Ollama (your own server)
 
-Edwin can run on a model on your own server through [Ollama](https://ollama.com): free and private, with Claude for the heavy lifting. Choose a **mode** in Settings → **Local AI**:
+Edwin can run on a model on your own server through [Ollama](https://ollama.com): free and private, with Claude for the heavy lifting. **To run everything on your own Windows PC with no Claude at all, follow [LOCAL_AI.md](LOCAL_AI.md).** Choose a **mode** in Settings → **Local AI**:
 
 | Mode | What runs where |
 |---|---|

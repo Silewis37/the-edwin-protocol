@@ -19,7 +19,7 @@ from . import __version__
 ROOT = Path(__file__).resolve().parent.parent
 KEEP = {"data", ".venv", ".env", ".git", "Edwin.exe"}          # never overwritten or deleted
 CODE_ITEMS = ["edwin", "scripts", "tests", "deploy", "requirements.txt", "pyproject.toml", "README.md", "INSTALL.md",
-              "INTEGRATIONS.md", "JARVIS_RESEARCH.md", "PLUGINS.md", "examples", "Install-Edwin.bat", "Install-Edwin.command", "install.sh",
+              "INTEGRATIONS.md", "JARVIS_RESEARCH.md", "PLUGINS.md", "LOCAL_AI.md", "examples", "Install-Edwin.bat", "Install-Edwin.command", "install.sh",
               "Start-Edwin.bat", "Dockerfile", "docker-compose.yml", "node.json.example", ".env.example"]
 
 

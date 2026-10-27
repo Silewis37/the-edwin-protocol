@@ -20,7 +20,7 @@ Edwin listens for his name, knows who's talking, speaks back in a natural Britis
 
 **Thinks and acts**
 - Claude Sonnet 5.5 by default; **Deep** mode uses Opus 5.5; background chores use Haiku 5.5.
-- **Local AI (optional):** run everyday requests on your own server with Ollama for free, and keep Claude for the heavy lifting (*Smart* mode). Or use the local model only as a fallback, or run entirely locally. See [INSTALL.md → Local AI](INSTALL.md#14b-local-ai-with-ollama-your-own-server).
+- **Local AI (optional):** run everyday requests on your own server with Ollama for free, and keep Claude for the heavy lifting (*Smart* mode). Or use the local model only as a fallback, or run entirely locally. Guides: [your own PC, local only](LOCAL_AI.md) · [a server](INSTALL.md#14b-local-ai-with-ollama-your-own-server).
 - Real-time web search and page reading with sources; **Research** mode writes cited reports; **Focus** modes (academic, news, Reddit, YouTube, forums, shopping).
 - His own **web browser** for sites that need clicking and typing (never enters passwords or card numbers; risky clicks ask first).
 - Python for analysis and charts; files in his workspace (PDF, Word, Excel, CSV).

@@ -473,7 +473,14 @@ export class Player {
   pickVoice() {
     if (this.synthVoice) return this.synthVoice;
     const vs = speechSynthesis.getVoices();
-    this.synthVoice = vs.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george|ryan/i.test(v.name)) ||
+    let chosen = "";
+    try { chosen = JSON.parse(localStorage.getItem("edwin.browserVoice") || '""'); } catch {}
+    // a voice the user picked; otherwise prefer voices installed on this computer (offline) over online ones
+    const local = vs.filter((v) => v.localService);
+    this.synthVoice = (chosen && vs.find((v) => v.name === chosen)) ||
+      local.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george|ryan|thomas/i.test(v.name)) ||
+      local.find((v) => /en-GB/i.test(v.lang)) || local.find((v) => /^en/i.test(v.lang)) ||
+      vs.find((v) => /en-GB/i.test(v.lang) && /male|daniel|arthur|george|ryan/i.test(v.name)) ||
       vs.find((v) => /en-GB/i.test(v.lang)) || vs.find((v) => /^en/i.test(v.lang)) || null;
     return this.synthVoice;
   }

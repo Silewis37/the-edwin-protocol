@@ -156,6 +156,7 @@ function voice(el, st) {
       field("elevenlabs_api_key", "ElevenLabs key", "secret"), field("elevenlabs_voice_id", "ElevenLabs voice ID"),
       field("openai_api_key", "OpenAI key", "secret"), field("openai_tts_voice", "OpenAI voice", "select", { options: ["onyx", "ash", "echo", "fable", "sage", "alloy", "coral", "nova", "shimmer", "ballad"] }),
     ),
+    browserVoiceField(),
     h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn", onclick: preview }, "Preview voice"),
       h("span", { class: "tiny" }, "Save first to preview a newly chosen voice.")),
     h("h3", {}, "Recognising who's speaking"),
@@ -606,6 +607,24 @@ async function advanced(el, st) {
     ...u.days.map((d) => h("tr", {}, h("td", {}, d.d), h("td", {}, `$${d.c.toFixed(3)}`), h("td", {}, d.i.toLocaleString()), h("td", {}, d.o.toLocaleString()), h("td", {}, d.w)))) : h("p", { class: "empty" }, "No usage yet."));
 }
 
+// Browser voice (used when the voice engine is "Browser voice"): saved per device
+function browserVoiceField() {
+  const sel = h("select", { "aria-label": "Browser voice" });
+  const fill = () => {
+    const vs = (typeof speechSynthesis !== "undefined" ? speechSynthesis.getVoices() : []).filter((v) => /^en/i.test(v.lang));
+    const cur = C.LS.get("browserVoice", "");
+    sel.innerHTML = "";
+    sel.append(h("option", { value: "" }, "Automatic (prefers an offline British voice)"),
+      ...vs.sort((a, b) => (b.localService - a.localService) || a.name.localeCompare(b.name))
+        .map((v) => h("option", { value: v.name, selected: v.name === cur }, `${v.name} — ${v.lang}${v.localService ? " (offline)" : " (online)"}`)));
+  };
+  sel.onchange = () => { C.LS.set("browserVoice", sel.value); C.player.synthVoice = null; toast("Browser voice", sel.value || "Automatic"); };
+  fill();
+  try { speechSynthesis.addEventListener("voiceschanged", fill); } catch {}
+  return h("div", { class: "field", style: "margin-top:10px" }, h("label", {}, "Browser voice (this device)"), sel,
+    h("div", { class: "help" }, "Used when the voice engine is “Browser voice”. Voices marked offline are installed on this computer and work without internet; add more in Windows Settings → Time & language → Speech."));
+}
+
 // ── Local AI (Ollama) ───────────────────────────────────────────
 async function localAI(el, st) {
   el.append(...head("Local AI", "Run Edwin on your own hardware with Ollama. Everyday requests stay on your machine for free; Claude does the heavy lifting when it's needed."));
@@ -690,6 +709,10 @@ async function localAI(el, st) {
 }
 
 const LOCAL_GUIDE = `
+**Running everything on this PC (Windows), no Claude at all:** install Ollama from ollama.com/download, run \`ollama pull qwen3.5:9b\` (or the best fit above) and \`ollama pull qwen3.5:0.8b\`, leave the address as \`http://localhost:11434\`, choose the models here, set Mode to **Local only**, Save. The full walkthrough is **LOCAL_AI.md** in the Edwin folder.
+
+**Ollama on your Ubuntu server instead:**
+
 1. **Install Ollama on the server:** \`curl -fsSL https://ollama.com/install.sh | sh\` (sets up a service that starts at boot; NVIDIA/AMD GPUs are used automatically when their drivers are installed).
 2. **Let your desktop reach it** (Ollama listens only on the server itself by default): \`sudo systemctl edit ollama\` → add
    \`[Service]\` and \`Environment="OLLAMA_HOST=0.0.0.0"\` → save → \`sudo systemctl restart ollama\`. If you use ufw: \`sudo ufw allow from 192.168.1.0/24 to any port 11434\`. Don't expose port 11434 to the internet; use Tailscale for access away from home.
