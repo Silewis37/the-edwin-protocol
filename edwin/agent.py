@@ -142,7 +142,7 @@ class Agent:
         turn_id = uuid.uuid4().hex[:8]
         e.sessions.ensure(sid)
 
-        if not s.anthropic_api_key:
+        if not s.anthropic_api_key and not e.local.handles_everything():
             msg = ("I can't reach my language model yet — no Anthropic API key is configured. "
                    "Open Settings and paste your key, or set ANTHROPIC_API_KEY in the .env file.")
             await hub.emit({"type": "turn_start", "turn": turn_id, "text": text, "speaker": person.name,
@@ -179,6 +179,13 @@ class Agent:
                             "speaker": "Edwin", "source": source}, session_id=sid)
 
         ctx = ToolContext(edwin=e, session_id=sid, person=person, client_id=client_id)
+        route = e.local.route(text, deep=deep, images=images, focus=self._focus_by_sid.get(sid))
+        if route == "local":
+            out = await self._local_turn(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                         allow_escalate=bool(s.anthropic_api_key) and e.local.mode != "local")
+            if out is not None:
+                return out
+            # handed to Claude: continue below with the same conversation
         model = s.deep_model if deep else s.model
         effort = "high" if deep else s.effort
         final_texts: list[str] = []
@@ -248,6 +255,9 @@ class Agent:
                             "text": "\n".join(final_texts)}, session_id=sid)
             raise
         except anthropic.AuthenticationError:
+            if e.local.can_fallback():
+                return await self._local_fallback(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                                  "Claude rejected my API key")
             await self._fail(sid, turn_id, "My API key was rejected. Please check it in Settings.", on_text)
             return ""
         except anthropic.BadRequestError as ex:
@@ -256,17 +266,30 @@ class Agent:
                 self._web_direct = True
                 e.sessions.append(sid, "assistant", [{"type": "text", "text": "(retrying)"}])
                 return await self._retry_after_fix(sid, text, person, client_id, deep, source, on_text)
+            if e.local.can_fallback():
+                return await self._local_fallback(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                                  "Claude refused the request")
             await self._fail(sid, turn_id, f"The model API refused the request: {_short(msg)}", on_text)
             return ""
         except anthropic.APIConnectionError:
+            if e.local.can_fallback():
+                return await self._local_fallback(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                                  "Claude is unreachable")
             await self._fail(sid, turn_id, "I can't reach Anthropic's servers — check the internet connection.", on_text)
             return ""
         except anthropic.APIStatusError as ex:
+            if e.local.can_fallback():
+                return await self._local_fallback(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                                  "Claude returned an error")
             await self._fail(sid, turn_id, f"The model service returned an error ({ex.status_code}). {_short(str(ex))}", on_text)
             return ""
 
         final = "\n".join(t for t in final_texts if t).strip()
-        await hub.emit({"type": "turn_end", "turn": turn_id, "text": final}, session_id=sid)
+        return await self._finish(sid, turn_id, person, text, final, history, internal, source)
+
+    async def _finish(self, sid, turn_id, person, text, final, history, internal, source) -> str:
+        e, s = self.edwin, self.edwin.settings
+        await e.hub.emit({"type": "turn_end", "turn": turn_id, "text": final}, session_id=sid)
         e.db.log("turn", {"session": sid, "speaker": person.name, "q": text[:500], "a": final[:2000]})
         # Name new conversations after their first request.
         if len(history) <= 4 and not internal:
@@ -274,6 +297,41 @@ class Agent:
         if not internal and s.follow_up_suggestions and source in ("text", "voice") and final:
             asyncio.create_task(self._suggest(sid, turn_id, text, final))
         return final
+
+    # ── local model (Ollama) ────────────────────────────────────────
+    async def _local_turn(self, sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                          allow_escalate: bool, note: str = ""):
+        """Run the turn locally. Returns the final text, or None when it should go to Claude instead."""
+        from .local_llm import ESCALATE
+        e = self.edwin
+        try:
+            out = await e.local.run_turn(sid=sid, history=history, person=person, ctx=ctx, turn_id=turn_id,
+                                         on_text=on_text, internal=internal, allow_escalate=allow_escalate, note=note)
+        except asyncio.CancelledError:
+            await e.hub.emit({"type": "turn_end", "turn": turn_id, "cancelled": True, "text": ""}, session_id=sid)
+            raise
+        except Exception as ex:
+            log.warning("local model failed: %s", ex)
+            if allow_escalate:
+                await e.hub.emit({"type": "delta", "turn": turn_id,
+                                  "text": "(My local model isn't answering — asking Claude.)\n\n"}, session_id=sid)
+                return None
+            await self._fail(sid, turn_id, f"My local model ({e.settings.local_model}) isn't answering: {_short(str(ex))}. "
+                             f"Check that Ollama is running at {e.local.base}.", on_text)
+            return ""
+        if out is ESCALATE:
+            await e.hub.emit({"type": "model", "turn": turn_id, "name": "Claude"}, session_id=sid)
+            return None
+        return await self._finish(sid, turn_id, person, text, out, history, internal, source)
+
+    async def _local_fallback(self, sid, history, person, ctx, turn_id, on_text, text, internal, source, why: str):
+        """Claude failed: answer with the local model instead (fallback/smart modes)."""
+        # drop anything Claude half-wrote this turn so the local model continues cleanly from the user's message
+        while history and history[-1]["role"] == "assistant":
+            history.pop()
+        out = await self._local_turn(sid, history, person, ctx, turn_id, on_text, text, internal, source,
+                                     allow_escalate=False, note=f"({why} — answering with my local model.)")
+        return out if out is not None else ""
 
     async def _suggest(self, sid: str, turn_id: str, q: str, a: str) -> None:
         try:
@@ -413,6 +471,14 @@ class Agent:
     # ── helpers using the fast model ────────────────────────────────
     async def quick(self, prompt: str, system: str = "", max_tokens: int = 1500) -> str:
         s = self.edwin.settings
+        loc = self.edwin.local
+        if loc.configured():          # every local mode uses the local model for background chores
+            try:
+                return await loc.quick(prompt, system, max_tokens)
+            except Exception as ex:
+                log.info("local helper failed (%s); using Claude", ex)
+                if loc.mode == "local":
+                    return ""
         if not s.anthropic_api_key:
             return ""
         msg = await self.client.messages.create(

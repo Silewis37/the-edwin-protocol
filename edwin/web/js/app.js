@@ -135,7 +135,7 @@ function onEvent(m) {
     case "tool_input": toolInput(m.turn, m.id, m.input); break;
     case "tool_running": toolLine(m.turn, m.id, m.name, describeInput(m.name, m.input)); break;
     case "tool_result": toolDone(m); break;
-    case "turn_end": endTurn(m); break;
+    case "turn_end": endTurn(m); if (S.modelOverride) { S.modelOverride = false; setTimeout(() => refreshState(), 4000); } break;
     case "error": toast("Edwin", m.message, "high"); break;
     case "audio": if (S.voiceOut) player.enqueueAudio(m.data, m.seq); captionSpeak(m.text); break;
     case "speak_text": if (S.voiceOut) player.enqueueText(m.text, m.seq); captionSpeak(m.text); break;
@@ -159,6 +159,11 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "status": if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "local_pull":
+      document.dispatchEvent(new CustomEvent("local_pull", { detail: m }));
+      if (m.done) toast(m.error ? "Model download failed" : "Model downloaded", m.error ? `${m.model}: ${m.status}` : m.model, m.error ? "high" : "normal");
+      break;
+    case "model": $("#chip-model").textContent = m.name; S.modelOverride = true; break;
     case "update": if (m.phase === "started") showUpdating({ from: m.from }); break;
     case "audio_devices":
       // Windows' default devices changed (Audio devices plugin): follow them if Edwin uses "Default" here
@@ -465,7 +470,8 @@ async function refreshState() {
   const st = S.state;
   $("#brand-name").textContent = st.settings.assistant_name;
   document.title = st.settings.assistant_name;
-  $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
+  if (st.settings.local_mode === "local" && st.settings.local_model) $("#chip-model").textContent = `Local · ${st.settings.local_model}`;
+  else $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
   $("#chip-privacy").hidden = !st.privacy;
   setStandby(!!st.standby);
   renderPresence(st.presence); renderPower(st.usage); renderMetrics(st.metrics); renderJobs(st.jobs);

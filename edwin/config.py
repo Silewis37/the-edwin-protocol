@@ -50,6 +50,15 @@ class Settings:
     model: str = "claude-sonnet-5-5"          # everyday: fast + smart
     deep_model: str = "claude-opus-5-5"       # "deep mode" / hard problems
     fast_model: str = "claude-haiku-5-5"      # summaries, classification, background chores
+    # Local AI (Ollama) — see edwin/local_llm.py
+    local_mode: str = "off"                   # off | helpers | smart | fallback | local
+    ollama_url: str = "http://localhost:11434"
+    local_model: str = ""                     # e.g. qwen3:30b
+    local_helper_model: str = ""              # small model for titles/suggestions/summaries (blank = local_model)
+    local_max_tools: int = 32                 # tools offered per step (0 = all); small models do better with fewer
+    local_think: bool = False                 # let thinking models reason first (slower)
+    local_num_ctx: int = 16384                # context window given to the local model
+    local_keep_alive: str = "30m"             # keep the model loaded between requests
     effort: str = "medium"                    # low | medium | high | xhigh | max
     max_tokens: int = 16000
     daily_budget_usd: float = 5.0             # "power level" warning threshold

@@ -9,7 +9,7 @@ let draft = {};        // pending settings changes
 let tab = "general";
 
 const TABS = [
-  ["general", "General"], ["voice", "Voice"], ["people", "People & voices"], ["presence", "Presence"],
+  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["presence", "Presence"],
   ["integrations", "Integrations"], ["apis", "API catalogue"], ["computers", "Computers & VPN"],
   ["protocols", "Protocols"], ["personas", "Personas"], ["schedule", "Schedule & alerts"], ["safety", "Powers & safety"], ["updates", "Plugins & updates"], ["advanced", "Advanced"],
 ];
@@ -27,7 +27,7 @@ async function render() {
   const body = $("#settings-body");
   body.innerHTML = "";
   await C.refresh();
-  const fn = { updates, personas, general, voice, people, presence, integrations, apis, computers, protocols, schedule, safety, advanced }[tab];
+  const fn = { updates, personas, general, local: localAI, voice, people, presence, integrations, apis, computers, protocols, schedule, safety, advanced }[tab];
   try { await fn(body, C.state); } catch (e) { body.append(h("p", { class: "empty" }, `Couldn't load this section: ${e.message}`)); }
 }
 
@@ -605,6 +605,99 @@ async function advanced(el, st) {
   el.append(h("h3", {}, "Spend, last 14 days"), u.days.length ? h("table", { class: "list-table" }, h("tr", {}, ...["Day", "Cost", "Tokens in", "Tokens out", "Searches"].map((x) => h("th", {}, x))),
     ...u.days.map((d) => h("tr", {}, h("td", {}, d.d), h("td", {}, `$${d.c.toFixed(3)}`), h("td", {}, d.i.toLocaleString()), h("td", {}, d.o.toLocaleString()), h("td", {}, d.w)))) : h("p", { class: "empty" }, "No usage yet."));
 }
+
+// ── Local AI (Ollama) ───────────────────────────────────────────
+async function localAI(el, st) {
+  el.append(...head("Local AI", "Run Edwin on your own hardware with Ollama. Everyday requests stay on your machine for free; Claude does the heavy lifting when it's needed."));
+  const info = await api("/api/local").catch((e) => ({ ok: false, error: e.message, catalog: [] }));
+  const installed = new Set((info.models || []).map((m) => m.name));
+  const has = (tag) => installed.has(tag) || installed.has(tag + ":latest") || [...installed].some((n) => n === tag || n.startsWith(tag + "-"));
+  el.append(info.ok
+    ? h("p", { class: "tiny" }, `✓ Connected to Ollama ${info.version} at ${info.url} — ${info.models.length} model${info.models.length === 1 ? "" : "s"} installed${info.loaded?.length ? ` · loaded now: ${info.loaded.join(", ")}` : ""}.`)
+    : h("div", { class: "setup" }, h("b", {}, "Ollama isn't reachable"), h("p", { class: "tiny" }, info.error || ""),
+        h("p", { class: "tiny" }, "Install it on your server: curl -fsSL https://ollama.com/install.sh | sh — then let other computers reach it (see the guide below), and enter its address here, e.g. http://192.168.1.50:11434.")));
+
+  const modelOpts = [["", "— choose —"], ...(info.models || []).map((m) => [m.name, `${m.name}  (${m.params || ""} ${m.size_gb} GB)`])];
+  if (val("local_model") && !modelOpts.some(([v]) => v === val("local_model"))) modelOpts.push([val("local_model"), val("local_model") + " (not installed)"]);
+  const helperOpts = [["", "Same as the main local model"], ...modelOpts.slice(1)];
+  el.append(
+    fields(
+      field("local_mode", "Mode", "select", { options: [
+        ["off", "Off — Claude only"],
+        ["helpers", "Helpers — local model does background chores (titles, suggestions, summaries)"],
+        ["smart", "Smart — everyday requests local, heavy lifting by Claude (recommended)"],
+        ["fallback", "Fallback — Claude first, local when Claude is unavailable"],
+        ["local", "Local only — never use Claude"]],
+        help: "Smart: weather, briefings, diagnostics, situation reports, headlines, reminders, lists, apps, calendar and mail checks run locally; research, long writing, code, analysis and images go to Claude. The local model can also hand a request to Claude itself." }),
+      field("ollama_url", "Ollama address", "text", { placeholder: "http://localhost:11434", help: "Where Ollama runs. On your server: http://<server-ip>:11434" }),
+      field("local_model", "Main local model", "select", { options: modelOpts, help: "Download one below first." }),
+      field("local_helper_model", "Helper model (background chores)", "select", { options: helperOpts, help: "A tiny model like qwen3.5:0.8b makes titles and suggestions instant." }),
+      field("local_max_tools", "Tools offered per step", "number", { help: "Edwin picks the most relevant of his ~100 tools for each step. 32 suits most models; 0 = all (big models only)." }),
+      field("local_num_ctx", "Context window (tokens)", "number", { help: "16384 is a good default. More = remembers longer chats but uses more memory." }),
+      field("local_think", "Let thinking models reason before answering (smarter, slower)", "bool"),
+      field("local_keep_alive", "Keep the model loaded for", "text", { placeholder: "30m", help: "e.g. 30m, 2h, or -1 to keep it loaded forever (instant replies, uses memory)." })),
+    saveBar());
+
+  // recommendation for this hardware
+  const rec = info.recommendation;
+  el.append(h("h3", {}, "Recommended for your server"));
+  if (rec) {
+    el.append(h("p", {}, `Detected: ${rec.hardware}${info.hardware?.gpu ? ` (${info.hardware.gpu})` : ""}. Best fit: `, h("b", {}, rec.main), ` — ${rec.why} Helper: `, h("b", {}, rec.helper), "."));
+  } else {
+    el.append(h("p", { class: "tiny" }, "Ollama runs on another machine, so Edwin can't see its hardware. On the server run  edwin ollama recommend  (or pick from the table): no GPU + 8–16 GB RAM → qwen3.5:4b · 8 GB GPU → qwen3.5:9b · 12 GB GPU → gemma4:12b · 16 GB GPU or 24 GB RAM → gpt-oss:20b · 24 GB GPU or 32 GB+ RAM → qwen3:30b. Always add qwen3.5:0.8b as the helper."));
+  }
+
+  // catalogue
+  const rows = h("div");
+  const progress = {};
+  for (const m of info.catalog || []) {
+    const bar = h("div", { class: "power-bar", style: "height:6px;margin-top:6px", hidden: true }, h("div", { class: "power-fill", style: "width:0%" }));
+    const msg = h("span", { class: "tiny" });
+    progress[m.tag] = { bar, msg };
+    const isIn = has(m.tag);
+    rows.append(h("div", { class: "integ" },
+      h("div", { class: "integ-name" }, m.tag, isIn ? h("span", { class: "pill on" }, "Installed") : null,
+        rec && m.tag === rec.main ? h("span", { class: "pill" }, "Best fit") : null, rec && m.tag === rec.helper ? h("span", { class: "pill" }, "Helper") : null),
+      h("div", { class: "integ-desc" }, m.why),
+      h("div", { class: "integ-meta" }, `${m.size_gb} GB download · ${m.active}B parameters active per word (lower = faster)`),
+      h("div", { class: "row", style: "margin-top:8px;gap:8px;flex-wrap:wrap" },
+        isIn ? null : h("button", { class: "btn small primary", disabled: !info.ok, onclick: async () => {
+          const r = await api("/api/local", { method: "POST", body: { action: "pull", model: m.tag } });
+          msg.textContent = r.message || r.error || ""; bar.hidden = false; } }, "Download"),
+        isIn ? h("button", { class: "btn small", onclick: async () => {
+          msg.textContent = "Testing…";
+          const r = await api("/api/local", { method: "POST", body: { action: "test", model: m.tag } });
+          msg.textContent = r.ok ? `${r.tokens_per_sec} words/s-ish (${r.seconds}s incl. loading) · tools: ${r.tools ? "yes" : "NO"} — “${r.reply}”` : r.error; } }, "Test speed") : null,
+        isIn ? h("button", { class: "btn small", onclick: () => { set("local_model", m.tag); save(); } }, "Use as main") : null,
+        isIn ? h("button", { class: "btn small", onclick: () => { set("local_helper_model", m.tag); save(); } }, "Use as helper") : null,
+        isIn ? h("button", { class: "btn small danger", onclick: async () => { if (!confirm(`Remove ${m.tag} from the server?`)) return; await api("/api/local", { method: "POST", body: { action: "delete", model: m.tag } }); render(); } }, "Remove") : null,
+        msg), bar));
+  }
+  const other = h("input", { placeholder: "Any other Ollama model, e.g. llama3.3:70b", style: "max-width:300px" });
+  el.append(h("h3", {}, "Models"), rows,
+    h("div", { class: "row", style: "margin-top:10px;gap:8px" }, other, h("button", { class: "btn small", disabled: !info.ok, onclick: async () => {
+      if (!other.value.trim()) return; const r = await api("/api/local", { method: "POST", body: { action: "pull", model: other.value.trim() } }); toast(r.ok ? "Downloading" : "Couldn't download", r.message || r.error || ""); } }, "Download")));
+  const onPull = (ev) => {
+    const m = ev.detail; const p = progress[m.model];
+    if (p) { p.bar.hidden = false; p.bar.firstChild.style.width = `${m.pct || 0}%`; p.msg.textContent = m.error ? `✗ ${m.status}` : m.done ? "✓ Downloaded" : `${m.status} ${m.pct ? m.pct + "%" : ""}`; }
+    if (m.done && !m.error) setTimeout(() => { if (tab === "local") render(); }, 800);
+  };
+  if (window._edwinOnPull) document.removeEventListener("local_pull", window._edwinOnPull);
+  window._edwinOnPull = onPull;
+  document.addEventListener("local_pull", onPull);
+  el.append(h("details", { class: "guide", style: "margin-top:16px" }, h("summary", {}, "Setup guide: Ollama on your Ubuntu server"),
+    h("div", { class: "body", html: md(LOCAL_GUIDE) })));
+}
+
+const LOCAL_GUIDE = `
+1. **Install Ollama on the server:** \`curl -fsSL https://ollama.com/install.sh | sh\` (sets up a service that starts at boot; NVIDIA/AMD GPUs are used automatically when their drivers are installed).
+2. **Let your desktop reach it** (Ollama listens only on the server itself by default): \`sudo systemctl edit ollama\` → add
+   \`[Service]\` and \`Environment="OLLAMA_HOST=0.0.0.0"\` → save → \`sudo systemctl restart ollama\`. If you use ufw: \`sudo ufw allow from 192.168.1.0/24 to any port 11434\`. Don't expose port 11434 to the internet; use Tailscale for access away from home.
+3. **Optional speed settings** (same \`systemctl edit\`): \`Environment="OLLAMA_KEEP_ALIVE=30m"\`, \`Environment="OLLAMA_FLASH_ATTENTION=1"\`, \`Environment="OLLAMA_KV_CACHE_TYPE=q8_0"\` (halves context memory).
+4. **Find the best model for the server:** on the server, \`edwin ollama recommend\` (if Edwin is installed there) or use the table above.
+5. **Here:** enter \`http://<server-ip>:11434\` as the address → Save → **Download** the recommended main model and **qwen3.5:0.8b** → **Test speed** → **Use as main** / **Use as helper** → choose **Smart** mode → Save.
+6. **Check it:** ask "what's the weather?" — the reply is marked as coming from the local model; "research the best heat pumps for my climate" goes to Claude.
+`;
 
 // ── Personas ────────────────────────────────────────────────────
 function personas(el, st) {

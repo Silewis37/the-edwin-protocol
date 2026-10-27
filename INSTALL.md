@@ -23,6 +23,7 @@ This guide assumes you've never installed a programming language before. Follow 
 12. [Talk to Edwin from anywhere: Telegram and phone alerts](#12-talk-to-edwin-from-anywhere)
 13. [Smart home: Home Assistant](#13-smart-home-home-assistant)
 14. [Running Edwin on a server](#14-running-edwin-on-a-server)
+    - [Local AI with Ollama](#14b-local-ai-with-ollama-your-own-server)
 15. [HTTPS: why the microphone needs it, and three free ways to get it](#15-https)
 16. [Edwin nodes: your other computers](#16-edwin-nodes)
 17. [Updating, plugins, backing up, uninstalling](#17-updating-backing-up-uninstalling)
@@ -507,6 +508,59 @@ From a terminal: `edwin chat --server https://your-edwin-address --token YOUR_TO
 > On a server, **speech recognition still works for you at home**: your browser records, the server transcribes. Bluetooth/Wi-Fi presence and VPN switching need an **Edwin node** at home (section 16).
 
 ---
+
+## 14b. Local AI with Ollama (your own server)
+
+Edwin can run on a model on your own server through [Ollama](https://ollama.com): free and private, with Claude for the heavy lifting. Choose a **mode** in Settings → **Local AI**:
+
+| Mode | What runs where |
+|---|---|
+| **Off** | Claude only (the default) |
+| **Helpers** | Background chores (chat titles, follow-up suggestions, conversation summaries) run locally |
+| **Smart** (recommended) | Everyday requests run locally: weather, briefings and protocols, diagnostics, situation reports, headlines, reminders, lists, apps and games, VPN, calendar and mail checks, audio switching. Heavy work goes to Claude: research, long writing, code, analysis, comparisons, images. The local model can also hand a request to Claude itself. |
+| **Fallback** | Claude first; the local model answers when Claude can't (internet down, out of credits, overloaded) |
+| **Local only** | Claude is never used. Every Edwin feature stays available, and the local model gets its own web search and page reader. No Anthropic key needed. |
+
+Edwin picks the most relevant of his tools for each step (Settings → *Tools offered per step*), so smaller models stay accurate without features being switched off. Local requests cost $0; they're logged as `ollama:<model>` in the spend table.
+
+**1. Install Ollama on the Ubuntu server**
+```
+curl -fsSL https://ollama.com/install.sh | sh
+```
+NVIDIA and AMD GPUs are used automatically once their drivers are installed (`nvidia-smi` should list your card).
+
+**2. Let your desktop reach it.** Ollama only listens on the server itself by default:
+```
+sudo systemctl edit ollama
+```
+Add these lines, save, then run `sudo systemctl restart ollama`:
+```
+[Service]
+Environment="OLLAMA_HOST=0.0.0.0"
+Environment="OLLAMA_KEEP_ALIVE=30m"
+Environment="OLLAMA_FLASH_ATTENTION=1"
+Environment="OLLAMA_KV_CACHE_TYPE=q8_0"
+```
+If ufw is on: `sudo ufw allow from 192.168.1.0/24 to any port 11434`. Never open port 11434 to the internet; use Tailscale for access away from home.
+
+**3. Pick models for the hardware.** If Edwin is installed on the server, run `edwin ollama recommend` there; it reads the RAM and GPU and prints the exact `ollama pull` commands. Otherwise:
+
+| Server | Main model | Why |
+|---|---|---|
+| No GPU, 8 GB RAM | `granite4:3b` | trained for tool calling, ~2 GB |
+| No GPU, 12–16 GB RAM | `qwen3.5:4b` | best small all-rounder (tools, vision) |
+| 8 GB GPU | `qwen3.5:9b` | |
+| 12 GB GPU | `gemma4:12b` | |
+| 16 GB GPU, or 24 GB RAM | `gpt-oss:20b` | MoE: only ~3.6B parameters active per word, so it's fast |
+| 24 GB GPU, or 32 GB+ RAM | `qwen3:30b` (or `nemotron-3.5-lightning:30b`, `gemma4:26b`) | MoE with ~3B active: big-model quality at small-model speed |
+
+Always add **`qwen3.5:0.8b`** as the *helper* model, so titles and suggestions are instant. Model speed depends on *active* parameters, which is why the 30B mixture-of-experts models run nearly as fast as a 4B model.
+
+**4. Connect Edwin.** Settings → Local AI → **Ollama address** `http://<server-ip>:11434` → Save. **Download** the models from the list (with a progress bar) or run `ollama pull …` on the server. Then **Test speed** → **Use as main** / **Use as helper** → Mode **Smart** → Save. From a terminal instead: `edwin ollama use qwen3:30b --helper qwen3.5:0.8b --url http://192.168.1.50:11434`.
+
+**5. Check it.** Ask "what's the weather?": the header chip shows *Local · qwen3:30b* while it answers. Ask "research the best heat pumps for my climate" and it switches to Claude. `edwin ollama status` lists installed and loaded models.
+
+*Tips:* "Let thinking models reason" makes Qwen and Gemma smarter but slower, so leave it off for voice. Keep-alive `-1` keeps the model in memory permanently for instant replies.
 
 ## 15. HTTPS
 

@@ -202,6 +202,58 @@ def cmd_standby(a) -> None:
         sys.exit(f"Couldn't reach Edwin ({ex}). Is he running?")
 
 
+def cmd_ollama(a) -> None:
+    """edwin ollama recommend | status | pull MODEL | use MODEL [--helper MODEL] [--mode smart]"""
+    import asyncio as _a
+    from .local_llm import RECOMMENDED, detect_hardware, recommend
+    if a.action == "recommend":
+        hw = detect_hardware()
+        r = recommend(hw["ram_gb"], hw["vram_gb"])
+        print(f"This machine: {hw['ram_gb']} GB RAM" + (f", {hw['gpu']} with {hw['vram_gb']} GB VRAM" if hw["vram_gb"] else ", no GPU detected"))
+        print(f"\nBest main model:  {r['main']}\n  {r['why']}")
+        print(f"Helper model:     {r['helper']}  (titles, suggestions, summaries — instant)")
+        print(f"Also good:        {', '.join(r['alternatives'])}")
+        print(f"\nInstall them:\n  ollama pull {r['main']}\n  ollama pull {r['helper']}")
+        print(f"\nThen in Edwin: Settings -> Local AI -> address http://<this-server-ip>:11434, main {r['main']}, "
+              f"helper {r['helper']}, mode Smart.   (or: edwin ollama use {r['main']} --helper {r['helper']})")
+        return
+    from .app import Edwin
+    from .config import update_settings
+    e = Edwin()
+    if a.action == "status":
+        st = _a.run(e.local.status())
+        if not st["ok"]:
+            sys.exit(st["error"])
+        print(f"Ollama {st['version']} at {st['url']} — mode: {e.local.mode}, main: {e.settings.local_model or '(none)'}, "
+              f"helper: {e.settings.local_helper_model or '(same)'}")
+        for m in st["models"]:
+            print(f"  {m['name']:32} {m['params']:>8} {m['size_gb']:>6} GB" + ("  (loaded)" if m["name"] in st["loaded"] else ""))
+        return
+    if a.action == "pull":
+        if not a.model:
+            sys.exit("Which model? e.g. edwin ollama pull qwen3.5:4b   Recommended: " + ", ".join(m["tag"] for m in RECOMMENDED))
+        last = {"s": ""}
+
+        async def prog(ev):
+            line = ev.get("status", "") + (f" {round(100 * ev['completed'] / ev['total'])}%" if ev.get("total") and ev.get("completed") else "")
+            if line != last["s"]:
+                print("\r" + line.ljust(60), end="", flush=True)
+                last["s"] = line
+        _a.run(e.local.pull(a.model, prog))
+        print(f"\nDownloaded {a.model}.")
+        return
+    if a.action == "use":
+        if not a.model:
+            sys.exit("Which model? e.g. edwin ollama use qwen3:30b --helper qwen3.5:0.8b")
+        ch = {"local_model": a.model, "local_mode": a.mode or (e.settings.local_mode if e.settings.local_mode != "off" else "smart")}
+        if a.helper:
+            ch["local_helper_model"] = a.helper
+        if a.url:
+            ch["ollama_url"] = a.url
+        update_settings(ch)
+        print(f"Edwin will use {a.model} ({ch['local_mode']} mode). Restart Edwin or reload the HUD.")
+
+
 def cmd_settings(a) -> None:
     s = get_settings()
     if a.action == "get":
@@ -549,6 +601,13 @@ def main() -> None:
     tr.add_argument("--token", help="access token for --server")
     tr.set_defaults(fn=cmd_tray)
     sub.add_parser("token", help="show the access token / login link").set_defaults(fn=cmd_token)
+    ol = sub.add_parser("ollama", help="local AI: edwin ollama recommend | status | pull MODEL | use MODEL")
+    ol.add_argument("action", choices=["recommend", "status", "pull", "use"])
+    ol.add_argument("model", nargs="?")
+    ol.add_argument("--helper")
+    ol.add_argument("--mode", choices=["helpers", "smart", "fallback", "local"])
+    ol.add_argument("--url")
+    ol.set_defaults(fn=cmd_ollama)
     sb = sub.add_parser("standby", help="put Edwin on standby or wake him: edwin standby on|off")
     sb.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")
     sb.set_defaults(fn=cmd_standby)

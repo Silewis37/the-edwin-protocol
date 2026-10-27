@@ -65,6 +65,8 @@ class Edwin:
         self.plugins = PluginManager(self)
         self.plugins.load_all()
         self.agent = Agent(self)
+        from .local_llm import LocalAI
+        self.local = LocalAI(self)
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)
         self.discord = DiscordBot(self)

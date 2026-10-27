@@ -663,6 +663,71 @@ async def update_status(request: Request):
     return {**status(edwin.settings.data_path / "update.log"), "version": __version__}
 
 
+# ── Local AI (Ollama) ───────────────────────────────────────────────
+@app.get("/api/local")
+async def local_status(request: Request):
+    authed(request)
+    from .local_llm import RECOMMENDED, detect_hardware, recommend
+    st = await edwin.local.status()
+    host = edwin.local.base.split("//", 1)[-1].split(":")[0]
+    same_machine = host in ("localhost", "127.0.0.1", "::1")
+    hw = detect_hardware() if same_machine else None
+    return {**st, "mode": edwin.local.mode, "same_machine": same_machine, "hardware": hw,
+            "recommendation": recommend(hw["ram_gb"], hw["vram_gb"]) if hw else None,
+            "catalog": RECOMMENDED, "pulling": getattr(edwin.local, "pulling", {})}
+
+
+@app.post("/api/local")
+async def local_action(request: Request):
+    """{"action": "pull"|"delete"|"test", "model": "..."} — pull runs in the background with progress events."""
+    authed(request)
+    b = await request.json()
+    model = (b.get("model") or "").strip()
+    act = b.get("action")
+    if not model:
+        return {"ok": False, "error": "Choose a model."}
+    if act == "pull":
+        pulling = edwin.local.__dict__.setdefault("pulling", {})
+        if model in pulling:
+            return {"ok": True, "message": "Already downloading."}
+        pulling[model] = {"status": "starting", "pct": 0}
+
+        async def run():
+            async def prog(ev):
+                pct = round(100 * ev["completed"] / ev["total"]) if ev.get("total") and ev.get("completed") else pulling[model].get("pct", 0)
+                pulling[model] = {"status": ev.get("status", ""), "pct": pct}
+                edwin.hub.broadcast_nowait({"type": "local_pull", "model": model, **pulling[model]})
+            try:
+                await edwin.local.pull(model, prog)
+                edwin.hub.broadcast_nowait({"type": "local_pull", "model": model, "status": "success", "pct": 100, "done": True})
+            except Exception as ex:
+                edwin.hub.broadcast_nowait({"type": "local_pull", "model": model, "status": str(ex), "error": True, "done": True})
+            finally:
+                pulling.pop(model, None)
+        asyncio.create_task(run())
+        return {"ok": True, "message": f"Downloading {model}…"}
+    if act == "delete":
+        try:
+            await edwin.local.delete(model)
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)}
+        return {"ok": True}
+    if act == "test":
+        t0 = time.time()
+        try:
+            out = await edwin.local.chat(model, [{"role": "user", "content": "In one short sentence: what can a home assistant AI help with?"}],
+                                         max_tokens=120)
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)}
+        secs = time.time() - t0
+        tps = out["output_tokens"] / secs if secs else 0
+        caps = await edwin.local.capabilities(model)
+        return {"ok": True, "reply": out["content"].strip()[:300], "seconds": round(secs, 1),
+                "tokens_per_sec": round(tps, 1), "capabilities": caps,
+                "tools": "tools" in caps}
+    return {"ok": False, "error": "Unknown action."}
+
+
 # ── OAuth ───────────────────────────────────────────────────────────
 @app.get("/api/oauth/{provider}/start")
 async def oauth_start(provider: str, request: Request):
