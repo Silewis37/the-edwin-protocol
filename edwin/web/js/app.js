@@ -256,7 +256,7 @@ const TOOL_LABELS = {
   quickbooks_report: "Pulling a QuickBooks report", quickbooks_query: "Looking in QuickBooks", sports_scores: "Getting scores",
   stock_quote: "Checking markets", news_headlines: "Scanning headlines", track_log: "Logging data", track_query: "Analysing a metric",
   reminder_set: "Setting a reminder", protocol_run: "Engaging protocol", vpn: "Switching VPN", system_status: "Running diagnostics",
-  http_request: "Calling an API", api_catalog_search: "Searching the API catalogue", presence_status: "Checking presence",
+  http_request: "Calling an API", api_catalog_search: "Searching the API catalogue", presence_status: "Checking presence", locate_phone: "Locating your phone", location_history: "Checking where you've been", place_set: "Saving the place",
 };
 function describeInput(name, i = {}) {
   if (!i) return "";
@@ -517,7 +517,9 @@ function renderPresence(devs) {
   for (const d of devs) {
     box.append(h("div", { class: "dev" }, h("span", { class: "dev-name" }, d.name),
       h("span", { class: `dev-zone z-${d.zone}` }, cap(d.zone)),
-      h("span", { class: "dev-dist" }, d.summary.split(" · ").slice(1).join(" · ") || (d.owner ? d.owner : ""))));
+      h("span", { class: "dev-dist" }, (d.zone === "away" || d.zone === "unknown") && (d.state?.place || d.state?.city)
+        ? [d.state.place, d.state.city].filter(Boolean).join(" · ")
+        : d.summary.split(" · ").slice(1).join(" · ") || (d.owner ? d.owner : ""))));
   }
 }
 function renderPower(u) {

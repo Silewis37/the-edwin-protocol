@@ -71,6 +71,8 @@ class Edwin:
         self.phone = Phone(self)
         from .dashboard import Dashboard
         self.dashboard = Dashboard(self)
+        from .locations import Locations
+        self.locations = Locations(self)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)

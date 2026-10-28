@@ -337,7 +337,8 @@ class PresenceEngine:
 
     # ── inputs ──────────────────────────────────────────────────────
     async def gps_update(self, key: str, lat: float | None, lon: float | None, accuracy: float | None = None,
-                         event: str = "") -> dict:
+                         event: str = "", *, batt: float | None = None, vel: float | None = None,
+                         ts: float | None = None, charging: bool | None = None, region: str = "") -> dict:
         d = self.get(key)
         if not d:
             raise KeyError("unknown device")
@@ -349,9 +350,17 @@ class PresenceEngine:
                 home_lat, home_lon = hl[0], hl[1]
             else:
                 home_lat, home_lon = s.home_lat, s.home_lon
-            st["gps_m"] = round(haversine_m(lat, lon, home_lat, home_lon), 1)
-            st["gps_acc"] = accuracy
-            st["gps_ts"] = time.time()
+            fresh = not ts or ts >= st.get("loc_ts", 0) - 1
+            if fresh:
+                st["gps_m"] = round(haversine_m(lat, lon, home_lat, home_lon), 1)
+                st["gps_acc"] = accuracy
+                st["gps_ts"] = time.time()
+            loc = getattr(self.edwin, "locations", None)
+            if loc and self.edwin.settings.location_tracking:
+                try:
+                    await loc.record(d, lat, lon, acc=accuracy, batt=batt, vel=vel, ts=ts, charging=charging)
+                except Exception as e:  # never let history/geocoding break presence
+                    log.warning("location record failed: %s", e)
         if event in ("enter", "arrive", "arrived", "home"):
             st["gps_m"], st["gps_ts"] = 0.0, time.time()
         elif event in ("exit", "leave", "left", "away"):

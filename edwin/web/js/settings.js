@@ -274,6 +274,17 @@ async function presence(el, st) {
     field("presence_ble_scan", "Bluetooth distance (needs Bluetooth on the Edwin machine or a node)", "bool"),
     field("presence_interval", "Scan every (seconds)", "number"), field("away_after_minutes", "Count as away after unseen for (minutes)", "number")),
     h("div", { class: "row", style: "margin-top:12px" }, h("button", { class: "btn", onclick: () => bleScan(el) }, "Find Bluetooth devices nearby")),
+    h("h3", {}, "Places & location history"),
+    h("p", { class: "tiny" }, "Named places get arrive/leave alerts and appear on the map and in “Where was I yesterday?”. One per line: Name = address, radius in metres — or Name = latitude, longitude, radius. Example: Work = 400 Fayetteville St, Raleigh NC, 150. You can also say “Edwin, save this spot as the gym.”"),
+    fields(
+      field("places", "Named places", "list"),
+      field("location_tracking", "Keep a location history (GPS fixes from tracked phones)", "bool"),
+      field("location_history_days", "Keep history for (days)", "number"),
+      field("place_alerts", "Notify me when someone arrives at or leaves a place", "bool")),
+    h("div", { class: "row", style: "margin-top:8px" }, h("button", { class: "btn small danger", onclick: async () => {
+      if (!confirm("Delete all saved location history? Current positions stay.")) return;
+      await api("/api/locations", { method: "DELETE" }); toast("Location history deleted");
+    } }, "Delete location history")),
     saveBar());
 }
 function deviceCard(dev, base, toDisp, units) {
@@ -308,9 +319,12 @@ function deviceCard(dev, base, toDisp, units) {
         h("button", { class: "btn small primary", onclick: () => saveZones(dev, zones) }, "Save zones")),
       h("h3", {}, "Wi-Fi & Bluetooth identity"),
       fieldsInline(dev),
-      h("h3", {}, "GPS: set up the phone"),
+      h("h3", {}, "This phone's private location link"),
       h("div", { class: "copy" }, h("code", {}, url), h("button", { class: "btn small", onclick: () => copyText(url) }, "Copy")),
       h("p", { class: "tiny" }, "This private link is the key — anyone with it can report this phone's location, so keep it to yourself."),
+      h("h3", {}, "Track anywhere in the world (OwnTracks)"),
+      ownTracksSteps(url, dev, st),
+      h("h3", {}, "Or: home arrive/leave only (Shortcuts / MacroDroid)"),
       dev.kind === "android" ? androidSteps(url) : iphoneSteps(url),
       h("div", { class: "row", style: "margin-top:10px" },
         h("button", { class: "btn small", onclick: async () => { const r = await api(`/api/presence/devices/${encodeURIComponent(dev.name)}/calibrate`, { method: "POST" }); toast(r.ok ? "Calibrated" : "Calibration failed", r.ok ? `1 m signal strength: ${r.tx_power} dBm` : r.error, r.ok ? "normal" : "high"); } }, "Calibrate Bluetooth (hold phone 3 ft away)"),
@@ -330,6 +344,29 @@ function fieldsInline(dev) {
       dev.kind === "iphone" ? h("div", { class: "help" }, "iPhones broadcast a random address that changes every few minutes, so the Bluetooth address from the iPhone's settings never matches. Leave this blank and use the name, paired to this computer — or rely on Wi-Fi + GPS.") : ""),
     h("div", { class: "field" }, h("label", {}, "…or Bluetooth name"), bname)),
     h("button", { class: "btn small", style: "margin-top:8px", onclick: async () => { await api("/api/presence/devices", { method: "POST", body: { name: dev.name, lan_host: lan.value.trim(), ble_id: bid.value.trim(), ble_name: bname.value.trim() } }); toast("Saved"); } }, "Save identity"));
+}
+function ownTracksSteps(url, dev, st) {
+  const https = url.startsWith("https://");
+  const last = st.loc_ts ? `Last fix ${timeAgo(st.loc_ts)}: ${[st.place, st.street, st.city].filter(Boolean).join(", ") || `${st.lat?.toFixed(4)}, ${st.lon?.toFixed(4)}`}${st.batt != null ? ` · battery ${Math.round(st.batt)}%` : ""}` : "No location received yet.";
+  const ios = dev.kind !== "android";
+  return h("div", {},
+    h("p", { class: "tiny" }, "Like Life360, but private: the free OwnTracks app sends this phone's location straight to Edwin from anywhere, with no account and no third party. ", h("b", {}, last)),
+    https ? null : h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ This link only works on your home network. For tracking anywhere, set a Public URL (https) in Settings → General — Tailscale Funnel or Cloudflare Tunnel, as in the phone-calls guide."),
+    h("ol", { class: "steps" },
+      h("li", {}, `Install OwnTracks from the ${ios ? "App Store" : "Play Store"} (free).`),
+      ios ? h("li", {}, "Open it → tap (i) → Settings → Mode: HTTP. URL: the link above. Leave user/password empty (the link is the key). Device ID: a short name, Tracker ID: two letters.")
+          : h("li", {}, "Open it → ☰ → Preferences → Connection → Mode: HTTP → Host: the link above. Identification: leave username/password empty, set Device ID and Tracker ID."),
+      ios ? h("li", {}, "Allow location access ‘Always’ and keep Precise Location on (iPhone Settings → OwnTracks → Location). Leave Background App Refresh on.")
+          : h("li", {}, "Allow location ‘All the time’ and Precise. Phone Settings → Apps → OwnTracks → Battery → Unrestricted, so Android doesn't stop it."),
+      h("li", {}, ios ? "Back on the map screen, tap the mode button and choose Significant changes: battery-friendly, updates roughly every 500 m or few minutes. Move gives live tracking but uses more battery."
+                      : "On the map screen choose the Significant monitoring mode (battery-friendly). Move mode tracks continuously."),
+      h("li", {}, "Tap the publish (↑) button once. This card shows the place within a few seconds, and the HUD map appears.")),
+    guideDetails("location", "Full guide: places, privacy, troubleshooting"));
+}
+function guideDetails(id, label) {
+  const box = h("div", { class: "guide" });
+  return h("details", { ontoggle: (e) => { if (e.target.open && !box.dataset.loaded) api(`/api/guides/${id}`).then((g) => { box.innerHTML = md(g.markdown); box.dataset.loaded = 1; }).catch(() => box.textContent = "Guide unavailable."); } },
+    h("summary", {}, label), box);
 }
 function iphoneSteps(url) {
   return h("ol", { class: "steps" },

@@ -21,6 +21,7 @@ Edwin listens for his name, knows who's talking, speaks back in a natural Britis
 **Thinks and acts**
 - Claude Sonnet 5.5 by default; **Deep** mode uses Opus 5.5; background chores use Haiku 5.5.
 - **Real phone calls (optional, ≈ $1.75/month):** Edwin calls businesses for you (book a table, ask a question) and reports back, rings your phone for reminders, and answers when you call his number. See [INSTALL.md → Talk to Edwin from anywhere](INSTALL.md#12-talk-to-edwin-from-anywhere).
+- **Find your phone anywhere (like Life360, but private):** the free OwnTracks app sends your location straight to Edwin. You get a live map on the HUD, "Where's my phone?", "Where was I yesterday?", and alerts when you arrive at Work or the Gym. No third party, and you choose how long history is kept. See [INSTALL.md → 8.3b](INSTALL.md#83b-track-your-phone-anywhere-in-the-world-owntracks-like-life360).
 - **Local AI (optional):** run everyday requests on your own server with Ollama for free, and keep Claude for the heavy lifting (*Smart* mode). Or use the local model only as a fallback, or run entirely locally. Guides: [your own PC, local only](LOCAL_AI.md) · [a server](INSTALL.md#14b-local-ai-with-ollama-your-own-server).
 - Real-time web search and page reading with sources; **Research** mode writes cited reports; **Focus** modes (academic, news, Reddit, YouTube, forums, shopping).
 - His own **web browser** for sites that need clicking and typing (never enters passwords or card numbers; risky clicks ask first).

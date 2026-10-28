@@ -111,6 +111,7 @@ The installer uses `apt`, `dnf` or `pacman` to get Python if needed (it will ask
 When Edwin opens you'll see the **HUD**:
 
 - **Center:** the arc reactor. It glows ice-blue when listening, turns gold while thinking, and pulses with Edwin's voice when speaking. Click it to start listening or to interrupt him.
+- **Locations map** (center, once a phone sends GPS through OwnTracks): where everyone is, named places and today's route.
 - **Left:** Presence (your phones), Power (today's spend vs. budget), Tracking (any numbers you track), Coming up (reminders and scheduled jobs).
 - **Right:** the conversation, with every tool Edwin uses shown as it happens, plus sources.
 - **Bottom:** listening modes, the mic button, and the message box.
@@ -284,6 +285,17 @@ In Settings → Presence, open your phone's card and **copy its private link** (
 5. **Continuous distance:** a macro with **Trigger: Regular Interval (15 min)** → **Action: Location → Force Location Update**, then the same HTTP request with `"event": "update"`.
 
 (Tasker, Automate, or the Home Assistant Companion app can do the same thing — anything that can send an HTTP request.)
+
+### 8.3b Track your phone anywhere in the world (OwnTracks, like Life360)
+
+The Shortcuts / MacroDroid steps above tell Edwin when you arrive at or leave home. For **continuous tracking anywhere** (a live map on the HUD, "Where's my phone?", "Where was I yesterday?", and alerts when you get to Work or the Gym), install the free **OwnTracks** app instead (or as well):
+
+1. Give Edwin an https **Public URL** (Tailscale Funnel or Cloudflare Tunnel, free; see the phone-calls guide), so the phone reaches him from anywhere.
+2. OwnTracks → Settings → **Mode: HTTP**, **URL / Host:** the phone's private link from its card. Leave the username and password empty.
+3. Location permission **Always** (iPhone) / **All the time** plus **Battery: Unrestricted** (Android). Choose **Significant changes** mode for low battery use.
+4. Add places in **Settings → Presence → Named places** (`Work = 400 Fayetteville St, Raleigh NC, 150`), or say "Edwin, save this spot as the gym".
+
+The phone card shows the full steps for its type. There's nothing to switch on: tracking starts with the first location. History is kept 30 days by default (Settings → Presence). Only track phones whose owners have agreed to it; each person sets up OwnTracks on their own phone. Full guide: `edwin/data/guides/location.md`.
 
 ### 8.4 Wi-Fi presence
 

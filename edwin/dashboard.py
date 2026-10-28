@@ -100,7 +100,7 @@ class Dashboard:
     def feed(self, limit: int = 14) -> list[dict]:
         rows = self.edwin.db.query(
             "SELECT ts, kind, data FROM activity WHERE kind IN ('notification','phone_call','protocol','presence','vpn',"
-            "'app_launch','alert') ORDER BY id DESC LIMIT ?", (limit,))
+            "'app_launch','alert','place') ORDER BY id DESC LIMIT ?", (limit,))
         out = []
         for r in rows:
             try:
@@ -108,6 +108,8 @@ class Dashboard:
             except ValueError:
                 d = {}
             k = r["kind"]
+            if k == "notification" and d.get("title") == "Places":
+                continue                                   # the 'place' entry already shows it
             if k == "notification":
                 title, body, tag = d.get("title", ""), d.get("body", ""), "info"
             elif k == "phone_call":
@@ -122,6 +124,8 @@ class Dashboard:
                 title, body, tag = f"VPN {d.get('action', '')} {d.get('profile', '')}".strip(), d.get("computer", ""), "vpn"
             elif k == "app_launch":
                 title, body, tag = f"Launched {d.get('name', d.get('app', ''))}", d.get("computer", ""), "app"
+            elif k == "place":
+                title, body, tag = d.get("title", "Place"), (f"from {d['from']}" if d.get("from") and d.get("to") else ""), "place"
             else:
                 title, body, tag = d.get("title", k), d.get("body", ""), k
             warn = any(w in (title + body).lower() for w in ("fail", "error", "overdue", "down", "missed"))

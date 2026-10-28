@@ -1,6 +1,7 @@
 // Command-center panels: systems overview, system monitor, today's timeline, memory & activity, live feed,
 // weather and network. Data comes from /api/dashboard (no model calls); refreshed every 30 s and on events.
 import { $, h, api, timeAgo } from "./ui.js";
+import { refreshMap } from "./map.js";
 
 let last = null, timer = null, pending = null, seenFeed = 0, feedOpen = false;
 
@@ -36,6 +37,7 @@ async function refresh() {
   try { d = await api("/api/dashboard"); } catch { return; }
   if (!d || !d.systems) return;
   last = d;
+  refreshMap();
   status(d); systems(d); monitor(d.monitor); timeline(d.timeline); memory(d.memory, d.spend); feed(d.feed); chips(d);
 }
 
@@ -111,7 +113,7 @@ function memory(m, spend) {
     stat(m.people, m.people === 1 ? "person" : "people"));
 }
 
-const TAGS = { info: "INFO", call: "CALL", protocol: "PROTOCOL", presence: "PRESENCE", vpn: "VPN", app: "APP", alert: "ALERT" };
+const TAGS = { place: "PLACE", info: "INFO", call: "CALL", protocol: "PROTOCOL", presence: "PRESENCE", vpn: "VPN", app: "APP", alert: "ALERT" };
 function feed(items) {
   const box = $("#feed");
   box.innerHTML = "";

@@ -527,6 +527,29 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .feed-body { color: var(--text); font-size: 12.5px; margin-top: 2px; }
 .feed-when { color: var(--haze); font-size: 11px; margin-top: 3px; }
 
+/* locations map */
+.tile-map { grid-column: 1 / -1; min-height: 0; }
+.map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 10px; height: 210px; }
+.map { border-radius: var(--r-s); overflow: hidden; border: 1px solid var(--line); }
+.map.leaflet-container { background: #06101a; }
+.map svg { width: auto; height: auto; stroke-width: initial; }
+.map .leaflet-overlay-pane svg { stroke-linecap: round; }
+.map .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.85) saturate(.6) contrast(.9); }
+.map .leaflet-control-attribution { background: rgba(3, 8, 15, .7); color: var(--haze); font-size: 9px; }
+.map .leaflet-control-attribution a { color: var(--ice); }
+.map .leaflet-popup-content-wrapper, .map .leaflet-popup-tip { background: var(--void-2); color: var(--text); border: 1px solid var(--line-hi); }
+.map .leaflet-bar a { background: var(--void-2); color: var(--ice); border-color: var(--line); }
+.map-pin { width: 18px; height: 18px; border-radius: 50%; background: var(--void); border: 2px solid var(--haze); display: grid; place-content: center;
+  font-size: 10px; font-weight: 700; color: var(--haze); }
+.map-pin.on { border-color: var(--ice); color: var(--ice); box-shadow: 0 0 10px var(--ice); }
+.map-people { display: grid; align-content: start; gap: 6px; overflow-y: auto; }
+.map-dev { text-align: left; background: rgba(3, 8, 15, .35); border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 8px;
+  color: var(--text); font: inherit; font-size: 12px; cursor: pointer; display: grid; gap: 1px; }
+.map-dev.on { border-color: var(--line-hi); background: var(--glass); }
+.map-dev b { color: var(--arc); font-weight: 600; }
+.map-dev .map-when { color: var(--haze); font-size: 11px; }
+@media (max-width: 700px) { .map-wrap { grid-template-columns: 1fr; height: auto; } .map { height: 220px; } }
+
 @media (max-width: 1400px) { .deck { grid-template-columns: 1fr 1fr; } #tile-timeline { grid-column: 1 / -1; order: -1; } }
 @media (max-width: 900px) {
   .deck { grid-template-columns: 1fr; }

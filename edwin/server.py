@@ -353,19 +353,26 @@ async def presence_observe(request: Request):
 
 @app.api_route("/api/presence/{key}", methods=["GET", "POST"])
 async def presence_webhook(key: str, request: Request):
-    """Phone geofence webhook (iPhone Shortcuts / Android MacroDroid / Tasker). The key itself is the secret."""
+    """Phone location webhook. Works with OwnTracks (HTTP mode, iPhone/Android, worldwide tracking), iPhone Shortcuts,
+    Android MacroDroid / Tasker. The key itself is the secret."""
     d = edwin.presence.get(key)
     if not d or d["webhook_key"] != key:
         raise HTTPException(404)
     data = dict(request.query_params)
     if request.method == "POST":
         try:
-            data.update(await request.json())
+            body = await request.json()
+            if isinstance(body, dict):
+                data.update(body)
         except Exception:
             try:
                 data.update(dict(await request.form()))
             except Exception:
                 pass
+    owntracks = "_type" in data or request.headers.get("x-limit-u") is not None
+    kind = data.get("_type", "location")
+    if owntracks and kind not in ("location", "transition"):
+        return []                       # waypoints, cards, lwt, status… — acknowledged, ignored
 
     def num(v):
         try:
@@ -373,9 +380,60 @@ async def presence_webhook(key: str, request: Request):
         except ValueError:
             return None
     lat, lon = num(data.get("lat") or data.get("latitude")), num(data.get("lon") or data.get("lng") or data.get("longitude"))
-    st = await edwin.presence.gps_update(key, lat, lon, num(data.get("accuracy") or data.get("acc")),
-                                         str(data.get("event", "")).lower())
-    return {"ok": True, "zone": st.get("zone"), "distance_m": st.get("distance_m")}
+    event = str(data.get("event", "")).lower()
+    if owntracks and kind == "transition":
+        # OwnTracks region event: only treat it as home/away when the region is called Home
+        if str(data.get("desc", "")).strip().lower() != "home":
+            event = ""
+    batt = num(data.get("batt") or data.get("battery"))
+    vel = num(data.get("vel") or data.get("speed"))               # OwnTracks: km/h
+    bs = data.get("bs")                                            # OwnTracks battery status: 2 charging, 3 full
+    charging = (str(bs) in ("2", "3")) if bs is not None else (
+        str(data.get("charging")).lower() in ("1", "true", "yes") if "charging" in data else None)
+    ts = num(data.get("tst") or data.get("timestamp"))
+    if ts and ts > 1e12:
+        ts /= 1000                                                 # milliseconds
+    if ts and ts > time.time() + 300:
+        ts = None
+    st = await edwin.presence.gps_update(key, lat, lon, num(data.get("accuracy") or data.get("acc")), event,
+                                         batt=batt, vel=vel, ts=ts, charging=charging)
+    if owntracks:
+        return []
+    return {"ok": True, "zone": st.get("zone"), "distance_m": st.get("distance_m"), "place": st.get("place", ""),
+            "city": st.get("city", "")}
+
+
+@app.get("/api/locations")
+async def locations_api(request: Request, device: str = "", hours: float = 24):
+    """Live positions of every phone, plus the recent track of one (for the HUD map)."""
+    authed(request)
+    out = []
+    for r in edwin.presence.devices():
+        st = r["state"]
+        if st.get("lat") is None:
+            continue
+        out.append({"name": r["name"], "owner": r["owner"], "lat": st["lat"], "lon": st["lon"],
+                    "acc": st.get("loc_acc"), "ts": st.get("loc_ts"), "batt": st.get("batt"),
+                    "charging": st.get("charging"), "vel": st.get("vel"), "place": st.get("place", ""),
+                    "city": st.get("city", ""), "street": st.get("street", ""), "zone": st.get("zone")})
+    track = []
+    if device:
+        track = [[p["lat"], p["lon"], p["ts"]] for p in
+                 edwin.locations.history(device, time.time() - min(hours, 24 * 31) * 3600, time.time() + 60)]
+    places = [{"name": p["name"], "lat": p["lat"], "lon": p["lon"], "radius": p["radius"]}
+              for p in await edwin.locations.places()]
+    return {"devices": out, "track": track, "places": places, "tracking": edwin.settings.location_tracking,
+            "units": edwin.settings.units}
+
+
+@app.delete("/api/locations")
+async def locations_clear(request: Request, device: str = ""):
+    authed(request)
+    if device:
+        edwin.db.execute("DELETE FROM location_history WHERE device=?", (device,))
+    else:
+        edwin.db.execute("DELETE FROM location_history")
+    return {"ok": True}
 
 
 # ── data ────────────────────────────────────────────────────────────

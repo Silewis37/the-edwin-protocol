@@ -66,6 +66,11 @@ class Settings:
     phone_calls_per_hour: int = 6
     phone_allow_international: bool = False
     phone_keep_transcripts: bool = False      # save call transcripts with the summary
+    # Worldwide location (OwnTracks / Shortcuts / MacroDroid) — see edwin/locations.py
+    location_tracking: bool = True            # keep a history of GPS fixes from registered phones
+    location_history_days: int = 30           # delete older points
+    places: list = field(default_factory=list)   # "Work = 35.91, -79.05, 150" or "Gym = 12 Main St, Raleigh, 100"
+    place_alerts: bool = True                 # notify when someone arrives at / leaves a named place
     # Local AI (Ollama) — see edwin/local_llm.py
     local_mode: str = "off"                   # off | helpers | smart | fallback | local
     ollama_url: str = "http://localhost:11434"
