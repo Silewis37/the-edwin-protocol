@@ -468,7 +468,9 @@ function phoneBox() {
     box.append(h("div", { class: "row", style: "margin-top:8px;gap:8px" },
       h("button", { class: "btn small primary", disabled: !!p.missing, onclick: async () => {
         const r = await api("/api/phone", { method: "POST", body: { action: "test" } });
-        toast(r.ok ? "Calling your phone" : "Couldn't call", r.ok ? "Answer and say hello." : r.error, r.ok ? "normal" : "high"); } }, "Test call (rings your mobile)")));
+        toast(r.ok ? "Calling your phone" : "Couldn't call", r.ok ? "Answer and say hello." : r.error, r.ok ? "normal" : "high"); } }, "Test call (rings your mobile)"),
+      h("a", { class: "btn small", href: "/api/phone/contact.vcf", download: "Edwin.vcf", title: "Open on your phone to add Edwin as a contact, with his number and photo" }, "Edwin's contact card"),
+      h("a", { class: "btn small", href: "/static/edwin-contact.jpg", download: "Edwin.jpg" }, "Contact photo")));
     if (p.recent?.length) box.append(h("details", {}, h("summary", {}, `Recent calls (${p.recent.length})`),
       ...p.recent.map((r) => { const d = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
         return h("p", { class: "tiny" }, `${new Date(r.ts * 1000).toLocaleString()} — ${d.name || d.number} · ${d.outcome}${d.summary ? " — " + d.summary : ""}`); })));

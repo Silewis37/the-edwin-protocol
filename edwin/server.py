@@ -794,6 +794,31 @@ async def phone_stream(websocket: WebSocket):
     await edwin.phone.serve_stream(websocket)
 
 
+@app.get("/api/phone/contact.vcf")
+async def phone_contact(request: Request):
+    """Edwin as a phone contact: name, his number and his photo. Opening it on a phone offers 'Add contact'."""
+    authed(request)
+    from fastapi.responses import Response
+    num = edwin.settings.phone_number or ""
+    photo = base64.b64encode((WEB / "edwin-contact.jpg").read_bytes()).decode()
+    lines = ["BEGIN:VCARD", "VERSION:3.0", "N:;Edwin;;;", "FN:Edwin", "ORG:Personal assistant",
+             f"PHOTO;ENCODING=b;TYPE=JPEG:{photo}"]
+    if num:
+        lines.append(f"TEL;TYPE=CELL,VOICE:{num}")
+    if edwin.settings.public_base_url:
+        lines.append(f"URL:{edwin.public_url()}")
+    lines.append("END:VCARD")
+    # vCard lines are folded at 75 characters (continuation lines start with a space)
+    out = []
+    for ln in lines:
+        while len(ln) > 75:
+            out.append(ln[:75])
+            ln = " " + ln[75:]
+        out.append(ln)
+    return Response("\r\n".join(out) + "\r\n", media_type="text/vcard",
+                    headers={"Content-Disposition": 'attachment; filename="Edwin.vcf"'})
+
+
 @app.get("/api/phone")
 async def phone_info(request: Request):
     authed(request)

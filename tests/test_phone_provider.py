@@ -45,6 +45,22 @@ async def main():
         raise AssertionError("should need a token")
     except RuntimeError as ex:
         assert "Settings" in str(ex)
+    # Edwin as a phone contact (vCard with photo)
+    from edwin import server
+    server.edwin = e
+    e.settings.phone_number = "+19195550100"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, client=("127.0.0.1", 1)),
+                                 base_url="http://127.0.0.1:8750") as c:
+        t = (await c.get("/api/phone/contact.vcf")).text
+        lines = t.split("\r\n")
+        assert lines[0] == "BEGIN:VCARD" and "FN:Edwin" in lines and "TEL;TYPE=CELL,VOICE:+19195550100" in lines
+        assert max(len(x) for x in lines) <= 75
+        i = next(k for k, ln in enumerate(lines) if ln.startswith("PHOTO"))
+        j = i + 1
+        while lines[j].startswith(" "):
+            j += 1
+        jpg = base64.b64decode(lines[i].split(":", 1)[1] + "".join(x[1:] for x in lines[i + 1:j]))
+        assert jpg[:3] == b"\xff\xd8\xff"
     print("phone provider: all checks passed")
 
 asyncio.run(main())
