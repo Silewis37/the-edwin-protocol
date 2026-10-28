@@ -65,7 +65,10 @@ async def main():
         r = await cl.post(url, json={"_type": "lwt", "tst": int(time.time())})
         assert r.status_code == 200 and r.json() == []
         # first fix: at home (no alert for the first fix)
-        t0 = time.time() - 3 * 3600
+        today = datetime.now(e.tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        t0 = max(time.time() - 3 * 3600, today + 60)          # keep the whole test trip on one calendar day
+        if time.time() - t0 < 6700:                            # just after midnight: use yesterday's daytime
+            t0 = today - 12 * 3600
         r = await cl.post(url, json={"_type": "location", "lat": HOME[0], "lon": HOME[1], "acc": 12, "batt": 80,
                                      "bs": 1, "vel": 0, "tst": int(t0), "tid": "SL"})
         assert r.json() == []
@@ -97,7 +100,7 @@ async def main():
         assert ("Places", "Simeon left Work.") in notes
         # map API (auth via local trusted host isn't available on ASGI test client → use token)
         tok = e.settings.auth_token
-        r = await cl.get(f"/api/locations?device={d['name']}&hours=24&token={tok}")
+        r = await cl.get(f"/api/locations?device={d["name"]}&hours=48&token={tok}")
         m = r.json()
         assert m["devices"][0]["city"].startswith("Paris") and len(m["track"]) >= 10
         assert {p["name"] for p in m["places"]} == {"Work", "Home"}
