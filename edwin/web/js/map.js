@@ -56,8 +56,10 @@ function people(d) {
 function draw(d) {
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, worldCopyJump: true });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+    // CARTO's free dark basemap (OpenStreetMap data). OSM's own tile servers block apps like this one.
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+      { maxZoom: 20, subdomains: "abcd", referrerPolicy: "strict-origin-when-cross-origin",
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }).addTo(map);
     L.control.zoom({ position: "topright" }).addTo(map);
     layer = L.layerGroup().addTo(map);
     new ResizeObserver(() => map.invalidateSize()).observe($("#map"));

@@ -76,7 +76,7 @@ Or just say: **"Edwin, save this spot as the gym."** He uses the phone's current
 - **Only track phones whose owners agreed to it.** Each family member installs OwnTracks themselves, on their own phone, with their own private link from their own device card. They can see the tracking icon and stop it any time. Edwin is built for people who've agreed to share; it isn't for following someone secretly. In many places that's illegal.
 - Turn off **Keep a location history** to keep only the latest position. **Delete location history** wipes every saved point.
 - Place names come from **OpenStreetMap** (about one lookup per new neighbourhood, cached). The coordinates go to OpenStreetMap's servers to get the address; nothing else does.
-- The map images come from OpenStreetMap too, and load only on screens where you open Edwin.
+- The map images come from CARTO's free basemap (built from OpenStreetMap data). They load only on screens where you open Edwin.
 
 ## Troubleshooting
 

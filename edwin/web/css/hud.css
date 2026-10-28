@@ -534,7 +534,7 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .map.leaflet-container { background: #06101a; }
 .map svg { width: auto; height: auto; stroke-width: initial; }
 .map .leaflet-overlay-pane svg { stroke-linecap: round; }
-.map .leaflet-tile-pane { filter: invert(1) hue-rotate(185deg) brightness(.85) saturate(.6) contrast(.9); }
+.map .leaflet-tile-pane { filter: saturate(.8) hue-rotate(-8deg) brightness(1.05); }
 .map .leaflet-control-attribution { background: rgba(3, 8, 15, .7); color: var(--haze); font-size: 9px; }
 .map .leaflet-control-attribution a { color: var(--ice); }
 .map .leaflet-popup-content-wrapper, .map .leaflet-popup-tip { background: var(--void-2); color: var(--text); border: 1px solid var(--line-hi); }
