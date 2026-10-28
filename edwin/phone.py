@@ -121,7 +121,9 @@ class Provider:
         space = (self.s.signalwire_space or "").replace("https://", "").strip("/")
         return f"https://{space}/api/laml/2010-04-01/Accounts/{self.s.phone_account_sid}"
 
-    async def _req(self, method: str, path: str, data: Any = None) -> dict:
+    async def _req(self, method: str, path: str, data: dict | None = None) -> dict:
+        if not self.s.phone_account_sid or not self.s.phone_auth_token:
+            raise RuntimeError("Add the Account SID / Project ID and token in Settings → Integrations → Phone calls.")
         r = await self.edwin.http.request(method, self.base() + path, data=data, timeout=20,
                                           auth=(self.s.phone_account_sid, self.s.phone_auth_token))
         if r.status_code >= 400:
@@ -129,10 +131,11 @@ class Provider:
         return r.json() if r.content else {}
 
     async def create_call(self, to: str, twiml_url: str, status_url: str, time_limit: int) -> str:
-        data = [("To", to), ("From", self.s.phone_number), ("Url", twiml_url), ("Method", "POST"),
-                ("StatusCallback", status_url), ("StatusCallbackMethod", "POST"), ("Timeout", "30"),
-                ("TimeLimit", str(time_limit))]
-        data += [("StatusCallbackEvent", ev) for ev in ("initiated", "ringing", "answered", "completed")]
+        # A dict (repeated keys as lists): httpx form-encodes it. A list of pairs would be sent as a raw body.
+        data = {"To": to, "From": self.s.phone_number, "Url": twiml_url, "Method": "POST",
+                "StatusCallback": status_url, "StatusCallbackMethod": "POST", "Timeout": "30",
+                "TimeLimit": str(time_limit),
+                "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"]}
         d = await self._req("POST", "/Calls.json", data)
         return d.get("sid", "")
 
