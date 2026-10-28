@@ -663,6 +663,12 @@ async def update_status(request: Request):
     return {**status(edwin.settings.data_path / "update.log"), "version": __version__}
 
 
+@app.get("/api/dashboard")
+async def dashboard(request: Request):
+    authed(request)
+    return await edwin.dashboard.build()
+
+
 # ── Phone calls (SignalWire / Twilio) ───────────────────────────────
 def _phone_key_ok(key: str) -> None:
     import hmac as _hm

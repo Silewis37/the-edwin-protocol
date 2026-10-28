@@ -69,6 +69,8 @@ class Edwin:
         self.local = LocalAI(self)
         from .phone import Phone
         self.phone = Phone(self)
+        from .dashboard import Dashboard
+        self.dashboard = Dashboard(self)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)

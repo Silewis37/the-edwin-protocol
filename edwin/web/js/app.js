@@ -5,6 +5,7 @@ import { Mic, Player, BrowserSTT, chime } from "./audio.js";
 import { Reactor } from "./reactor.js";
 import { openSettings } from "./settings.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
+import { startDashboard, dashboardNudge } from "./dashboard.js";
 
 const LS = {
   get: (k, d) => { try { const v = localStorage.getItem("edwin." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -70,6 +71,7 @@ async function boot() {
   wireUI();
   watchMidnight();
   connect();
+  startDashboard();
   resumeIfUpdating();
   loadHistory();
   setMicMode(S.micMode, true);
@@ -135,7 +137,7 @@ function onEvent(m) {
     case "tool_input": toolInput(m.turn, m.id, m.input); break;
     case "tool_running": toolLine(m.turn, m.id, m.name, describeInput(m.name, m.input)); break;
     case "tool_result": toolDone(m); break;
-    case "turn_end": endTurn(m); if (S.modelOverride) { S.modelOverride = false; setTimeout(() => refreshState(), 4000); } break;
+    case "turn_end": endTurn(m); dashboardNudge(); if (S.modelOverride) { S.modelOverride = false; setTimeout(() => refreshState(), 4000); } break;
     case "error": toast("Edwin", m.message, "high"); break;
     case "audio": if (S.voiceOut) player.enqueueAudio(m.data, m.seq); captionSpeak(m.text); break;
     case "speak_text": if (S.voiceOut) player.enqueueText(m.text, m.seq); captionSpeak(m.text); break;
@@ -151,7 +153,7 @@ function onEvent(m) {
     case "display": showCard(m.card); break;
     case "browser_frame": showBrowser(m); break;
     case "client_action": clientAction(m); break;
-    case "notification": toast(m.title, m.body, m.priority); refreshSoon(); break;
+    case "notification": toast(m.title, m.body, m.priority); refreshSoon(); dashboardNudge(); break;
     case "file": fileChip(m); break;
     case "cleared": $("#messages").innerHTML = ""; toast("Clean slate", "This conversation's context was cleared."); break;
     case "memory": toast("Remembered", m.content, "normal", 3500); break;
@@ -159,7 +161,7 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "status": if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
-    case "call": renderCall(m); break;
+    case "call": renderCall(m); if (m.state === "ended") dashboardNudge(); break;
     case "local_pull":
       document.dispatchEvent(new CustomEvent("local_pull", { detail: m }));
       if (m.done) toast(m.error ? "Model download failed" : "Model downloaded", m.error ? `${m.model}: ${m.status}` : m.model, m.error ? "high" : "normal");
@@ -171,7 +173,7 @@ function onEvent(m) {
       if (!mic.prefs.deviceId && mic.ctx) mic.restart();
       if (!player.sinkId) player.setSink?.("");
       break;
-    case "sessions": case "presence": case "metrics": case "jobs": case "people": case "settings": case "nodes": refreshSoon(); break;
+    case "sessions": case "presence": case "metrics": case "jobs": case "people": case "settings": case "nodes": refreshSoon(); dashboardNudge(); break;
   }
 }
 

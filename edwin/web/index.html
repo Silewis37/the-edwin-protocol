@@ -28,7 +28,10 @@
 <div id="app" class="app" hidden>
   <header class="topbar">
     <div class="brand"><span class="brand-dot" id="link-dot" title="Connection"></span><span id="brand-name">Edwin</span></div>
+    <div class="sys-status" id="sys-status" title="Overall system status"><span class="k">System status</span> <span class="v" id="sys-status-v">—</span></div>
     <div class="chips" id="chips">
+      <span class="chip info" id="chip-weather" title="Weather at home" hidden></span>
+      <span class="chip info" id="chip-net" title="Internet connection" hidden></span>
       <span class="chip" id="chip-speaker" title="Who Edwin thinks is speaking">No voice yet</span>
       <span class="chip" id="chip-model" title="Model"></span>
       <span class="chip warn" id="chip-privacy" hidden>Privacy lockdown</span>
@@ -49,6 +52,10 @@
   </nav>
 
   <aside class="rail pane" id="pane-rail">
+    <section class="panel" id="panel-systems">
+      <h2>Systems <span class="sub" id="sys-version"></span></h2>
+      <ul class="sys-list" id="systems-list"><li class="empty">Checking…</li></ul>
+    </section>
     <section class="panel" id="panel-presence">
       <h2>Presence</h2>
       <div id="presence-mini" class="presence-mini"><p class="empty">Add your phones in Settings → Presence.</p></div>
@@ -80,6 +87,20 @@
         <button class="btn small" id="transcript-end" type="button">Finish</button></h2>
       <div class="transcript" id="transcript"></div>
     </section>
+    <div class="deck" id="deck">
+      <section class="panel tile" id="tile-monitor">
+        <h2>System monitor <span class="sub" id="mon-uptime"></span></h2>
+        <div class="rings" id="rings"></div>
+      </section>
+      <section class="panel tile" id="tile-timeline">
+        <h2>Today <span class="sub" id="tl-count"></span></h2>
+        <ol class="timeline" id="timeline"><li class="empty">Nothing else today.</li></ol>
+      </section>
+      <section class="panel tile" id="tile-memory">
+        <h2>Memory &amp; activity</h2>
+        <div class="stats" id="mem-stats"></div>
+      </section>
+    </div>
     <div class="holo" id="holo"></div>
     <section class="panel browser-panel" id="browser-panel" hidden>
       <h2>Edwin's browser <a id="browser-url" class="sub" target="_blank" rel="noopener"></a>
@@ -89,6 +110,11 @@
   </main>
 
   <section class="thread pane" id="pane-thread">
+    <div class="thread-tabs" role="tablist">
+      <button role="tab" data-tab="chat" class="on" aria-selected="true">Chat</button>
+      <button role="tab" data-tab="feed" aria-selected="false">Live feed <span class="badge" id="feed-badge" hidden></span></button>
+    </div>
+    <div class="feed" id="feed" hidden></div>
     <div class="thread-head">
       <h2 id="session-title">Conversation</h2>
       <select id="persona-select" class="mini-select" aria-label="Persona" title="Persona for this conversation"></select>
