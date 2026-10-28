@@ -127,9 +127,41 @@ function general(el, st) {
     h("h3", {}, "Journal"),
     fields(field("daily_journal", "Write a daily journal file every evening", "bool"), field("journal_time", "Time", "text", { placeholder: "21:30" })),
     h("h3", {}, "Server"),
-    fields(field("public_base_url", "Public URL", "text", { placeholder: "https://edwin.example.com", help: "Only when Edwin runs on a server: the https address you reach it at. Used for phone webhooks and Google/QuickBooks sign-in." })),
+    fields(field("public_base_url", "Public URL", "text", { placeholder: "https://your-pc.tail1234.ts.net", help: "The https address Edwin is reachable at from anywhere (Tailscale Funnel or Cloudflare Tunnel). Used for the phone app, phone calls, location tracking and Google/QuickBooks sign-in." })),
     saveBar(),
   );
+  el.append(phoneAppBox());
+}
+
+// ── Use Edwin on a phone (home-screen app) ───────────────────────
+function phoneAppBox() {
+  const box = h("section", { class: "phone-app" }, h("h3", {}, "Use Edwin on your phone"));
+  const body = h("div", {});
+  box.append(body);
+  (async () => {
+    const l = await api("/api/app_link").catch(() => null);
+    if (!l) return;
+    const qr = h("div", { class: "qr", "aria-label": "QR code with your sign-in link" });
+    const linkBox = h("code", { class: "secret-link" }, "•••• hidden ••••");
+    let shown = false;
+    const reveal = h("button", { class: "btn small", onclick: () => { shown = !shown; linkBox.textContent = shown ? l.url : "•••• hidden ••••"; reveal.textContent = shown ? "Hide" : "Show"; } }, "Show");
+    body.append(
+      l.https ? null : h("p", { class: "tiny", style: "color:var(--gold)" },
+        "⚠ Set the Public URL above first: your Tailscale Funnel address (https://…ts.net). Save, then reopen Settings and this code will use it. Without https your phone can't reach Edwin away from home and won't allow the microphone."),
+      h("div", { class: "qr-row" }, qr, h("ol", { class: "steps" },
+        h("li", {}, "Point your phone's camera at the code (or copy the link and send it to yourself)."),
+        h("li", {}, "iPhone: open it in Safari → Share (□↑) → Add to Home Screen. Android: open it in Chrome → ⋮ → Add to Home screen / Install app."),
+        h("li", {}, "Open Edwin from the new icon and allow the microphone. You stay signed in, so you only need this once."))),
+      h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, linkBox, reveal,
+        h("button", { class: "btn small", onclick: () => { copyText(l.url); toast("Sign-in link copied", "Keep it private: it's the key to Edwin."); } }, "Copy link")),
+      h("p", { class: "tiny" }, "This code contains your access token. Don't share screenshots of it."));
+    try {
+      if (!window.qrcode) await new Promise((ok, fail) => { const sc = document.createElement("script"); sc.src = "https://unpkg.com/qrcode-generator@1.4.4/qrcode.js"; sc.onload = ok; sc.onerror = fail; document.head.append(sc); });
+      const q = window.qrcode(0, "M"); q.addData(l.url); q.make();
+      qr.innerHTML = q.createSvgTag({ cellSize: 4, margin: 3, scalable: true });
+    } catch { qr.textContent = "QR code unavailable offline — use Copy link."; }
+  })();
+  return box;
 }
 
 // ── Voice ────────────────────────────────────────────────────────

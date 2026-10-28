@@ -455,6 +455,14 @@ Try first with **Environment: sandbox** and Development keys if you want to see 
 
 ## 12. Talk to Edwin from anywhere
 
+### Edwin as an app on your iPhone or Android (free)
+1. Give Edwin an https **Public URL** (Tailscale Funnel; see 8.3b) so the phone reaches him anywhere and allows the microphone.
+2. On the computer: **Settings → General → Use Edwin on your phone**. Scan the QR code with the phone's camera.
+3. **iPhone:** in Safari → Share (□↑) → **Add to Home Screen**. **Android:** in Chrome → ⋮ → **Add to Home screen / Install app**.
+4. Open Edwin from the icon and allow the microphone. You stay signed in.
+
+The QR code contains your access token, so don't share it. Voice works while the app is open; when it's closed, call Edwin's number or use Telegram. (Command-line alternative: in your Edwin folder run `.venv\Scripts\python -m edwin token`.)
+
 ### Telegram (free) — chat and voice notes from your phone, no server needed
 1. In Telegram, message **@BotFather** → `/newbot` → choose a name and a username ending in `bot` → copy the **token**.
 2. Edwin → Settings → Integrations → Telegram → paste the token → Save → switch it on.

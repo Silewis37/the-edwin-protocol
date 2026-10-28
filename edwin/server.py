@@ -794,6 +794,15 @@ async def phone_stream(websocket: WebSocket):
     await edwin.phone.serve_stream(websocket)
 
 
+@app.get("/api/app_link")
+async def app_link(request: Request):
+    """The one-time sign-in link for using Edwin on a phone (shown as a QR code in Settings → General)."""
+    authed(request)
+    base = edwin.public_url()
+    return {"url": f"{base}/?token={edwin.settings.auth_token}", "https": base.startswith("https://"),
+            "public": bool(edwin.settings.public_base_url), "problem": edwin.phone_link_problem()}
+
+
 @app.get("/api/phone/contact.vcf")
 async def phone_contact(request: Request):
     """Edwin as a phone contact: name, his number and his photo. Opening it on a phone offers 'Add contact'."""
