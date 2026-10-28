@@ -67,6 +67,9 @@ class Edwin:
         self.agent = Agent(self)
         from .local_llm import LocalAI
         self.local = LocalAI(self)
+        from .phone import Phone
+        self.phone = Phone(self)
+        self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)
         self.discord = DiscordBot(self)
@@ -329,6 +332,9 @@ class Edwin:
                                     (" (default)" if a.get("default") else "") for a in gaccts))
         if self.standby_on:
             extra.append("STANDBY is on: the user typed to you, which ends standby.")
+        call_note = self.phone.context_note(session_id)
+        if call_note:
+            extra.append(call_note)
         if self.db.kv_get("privacy_mode", False):
             extra.append("PRIVACY LOCKDOWN is active: owner-only, microphones muted.")
         if person.role == "guest":

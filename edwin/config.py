@@ -33,7 +33,7 @@ SECRET_FIELDS = {
     "anthropic_api_key", "elevenlabs_api_key", "openai_api_key", "homeassistant_token",
     "smtp_password", "auth_token", "google_client_secret", "quickbooks_client_secret",
     "telegram_bot_token", "discord_webhook_url", "slack_webhook_url", "todoist_token", "github_token",
-    "alphavantage_key", "api_keys", "rapidapi_key", "discord_bot_token",
+    "alphavantage_key", "api_keys", "rapidapi_key", "discord_bot_token", "phone_auth_token", "phone_pin",
 }
 
 
@@ -50,6 +50,22 @@ class Settings:
     model: str = "claude-sonnet-5-5"          # everyday: fast + smart
     deep_model: str = "claude-opus-5-5"       # "deep mode" / hard problems
     fast_model: str = "claude-haiku-5-5"      # summaries, classification, background chores
+    # Phone calls — see edwin/phone.py
+    phone_provider: str = "signalwire"        # signalwire (cheapest) | twilio
+    signalwire_space: str = ""                # e.g. yourname.signalwire.com
+    phone_account_sid: str = ""               # SignalWire Project ID / Twilio Account SID
+    phone_auth_token: str = ""                # SignalWire API token / Twilio Auth Token
+    phone_number: str = ""                    # Edwin's number, e.g. +19195550100
+    owner_phone: str = ""                     # your mobile: reminder calls go here; calls from it reach the full Edwin
+    phone_allowed_callers: list = field(default_factory=list)   # more numbers allowed to talk to the full Edwin
+    phone_pin: str = ""                       # optional PIN asked when you call in (protects against caller-ID spoofing)
+    phone_reminder_calls: bool = False        # ring your phone for reminders (missed → normal alert)
+    phone_model: str = ""                     # model for calls to businesses / messages (blank = fast model)
+    phone_owner_fast: bool = True             # use the fast model when you talk to Edwin by phone (cheaper, quicker)
+    phone_max_minutes: int = 10
+    phone_calls_per_hour: int = 6
+    phone_allow_international: bool = False
+    phone_keep_transcripts: bool = False      # save call transcripts with the summary
     # Local AI (Ollama) — see edwin/local_llm.py
     local_mode: str = "off"                   # off | helpers | smart | fallback | local
     ollama_url: str = "http://localhost:11434"

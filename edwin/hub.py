@@ -66,6 +66,12 @@ class Hub:
         self._confirm_waiters[cid] = fut
         await self.emit({"type": "confirm_request", "id": cid, "title": title, "detail": detail},
                         session_id=session_id)
+        hook = getattr(self, "confirm_hook", None)      # phone calls ask the question out loud too
+        if hook:
+            try:
+                await hook(session_id, title, detail, cid)
+            except Exception:
+                pass
         try:
             return bool(await asyncio.wait_for(fut, timeout))
         except asyncio.TimeoutError:

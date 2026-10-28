@@ -431,3 +431,22 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .clap-log li.ok { color: var(--ok); }
 .clap-log li.ok.big { font-weight: 600; }
 .clap-log li.bad { color: #e8b4ad; }
+
+/* ── phone call card ─────────────────────────────────────────────── */
+#call-stack { position: fixed; right: 16px; bottom: 120px; z-index: 900; display: grid; gap: 10px; width: min(340px, calc(100vw - 32px)); }
+.call-card { background: var(--glass-hi); border: 1px solid var(--line-hi); border-radius: var(--r-m); padding: 12px 14px;
+  backdrop-filter: blur(8px); box-shadow: 0 0 30px rgba(143, 227, 255, 0.12); font-size: 13px; animation: upd-in 0.3s ease-out; }
+.call-card.live { border-color: rgba(107, 240, 180, 0.6); }
+.call-card.decide { border-color: var(--gold); }
+.call-head { display: flex; justify-content: space-between; align-items: center; }
+.call-state { font-size: 11px; letter-spacing: 0.12em; color: var(--ice); }
+.call-card.live .call-state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--ok); margin-right: 6px; animation: upd-pulse 1.2s ease-in-out infinite; }
+.call-x { background: none; border: 0; color: var(--haze); font-size: 14px; cursor: pointer; padding: 2px 6px; }
+.call-card.live .call-x { color: var(--alert); }
+.call-who { font-size: 15px; color: var(--arc); margin-top: 4px; }
+.call-num { color: var(--haze); font-size: 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.call-line { color: var(--text); margin-top: 3px; }
+.call-line b { color: var(--ice); font-weight: 500; }
+.call-summary { margin-top: 6px; color: var(--text); }
+.call-ask { margin-top: 6px; color: var(--gold); }

@@ -406,6 +406,7 @@ function integCard(i, st) {
     await api(`/api/integrations/${i.id}`, { method: "POST", body: { fields: local } }); toast(`${i.name} saved`); render();
   } }, "Save"));
   if (i.id === "google") details.append(googleAccounts(st.oauth.google_accounts || []));
+  if (i.id === "phone") details.append(phoneBox());
   if (i.id === "quickbooks") details.append(oauthBox("quickbooks", st.oauth.quickbooks, "Connect QuickBooks"), qbManual());
   if (i.id === "discord_bot") details.append(h("div", { class: "setup" }, h("b", {}, "Status: "), st.discord?.status || "off",
     st.discord?.invite ? h("div", { style: "margin-top:6px" }, h("a", { class: "btn small primary", href: st.discord.invite, target: "_blank", rel: "noopener" }, "Add Edwin to a server")) : null));
@@ -416,6 +417,28 @@ function integCard(i, st) {
     h("div", { class: "integ-meta" }, `Cost: ${i.cost}${i.hint ? ` · Try: ${i.hint}` : ""}`),
     details, guide);
 }
+// Phone calls: the incoming-call address to paste into SignalWire/Twilio, status, test call
+function phoneBox() {
+  const box = h("div", { class: "setup", style: "margin-top:12px" }, h("b", {}, "Phone line"));
+  api("/api/phone").then((p) => {
+    if (p.missing) box.append(h("p", { class: "tiny" }, "⚠ " + p.missing));
+    else box.append(h("p", { class: "tiny" }, "✓ Ready to make and take calls."));
+    if (p.incoming_url) {
+      const inp = h("input", { value: p.incoming_url, readonly: true, style: "width:100%" });
+      box.append(h("div", { class: "field" }, h("label", {}, "Incoming call address — paste into your number's “a call comes in” webhook (POST)"), inp,
+        h("button", { class: "btn small", style: "margin-top:6px", onclick: () => copyText(p.incoming_url) }, "Copy")));
+    }
+    box.append(h("div", { class: "row", style: "margin-top:8px;gap:8px" },
+      h("button", { class: "btn small primary", disabled: !!p.missing, onclick: async () => {
+        const r = await api("/api/phone", { method: "POST", body: { action: "test" } });
+        toast(r.ok ? "Calling your phone" : "Couldn't call", r.ok ? "Answer and say hello." : r.error, r.ok ? "normal" : "high"); } }, "Test call (rings your mobile)")));
+    if (p.recent?.length) box.append(h("details", {}, h("summary", {}, `Recent calls (${p.recent.length})`),
+      ...p.recent.map((r) => { const d = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+        return h("p", { class: "tiny" }, `${new Date(r.ts * 1000).toLocaleString()} — ${d.name || d.number} · ${d.outcome}${d.summary ? " — " + d.summary : ""}`); })));
+  }).catch(() => {});
+  return box;
+}
+
 // Several Google accounts, each with a nickname ("Main office", "AP", "Personal")
 function googleAccounts(list) {
   const box = h("div", { class: "setup", style: "margin-top:12px" });

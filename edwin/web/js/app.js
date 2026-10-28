@@ -159,6 +159,7 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "status": if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "call": renderCall(m); break;
     case "local_pull":
       document.dispatchEvent(new CustomEvent("local_pull", { detail: m }));
       if (m.done) toast(m.error ? "Model download failed" : "Model downloaded", m.error ? `${m.model}: ${m.status}` : m.model, m.error ? "high" : "normal");
@@ -368,6 +369,33 @@ function pttUp() {
   $("#mic").classList.remove("recording"); S.listening = false; setVisual();
   mic.pttStop();
   if (!sttOnServer() && browserSTT?.ok) setTimeout(() => browserSTT.stop(), 600);
+}
+
+// Live phone call card (bottom right): dialing → ringing → on the call → ended + summary
+const calls = {};
+function renderCall(c) {
+  let el = document.getElementById(`call-${c.id}`);
+  if (!el) {
+    el = h("div", { class: "call-card", id: `call-${c.id}`, role: "status", "aria-live": "polite" });
+    let stack = document.getElementById("call-stack");
+    if (!stack) { stack = h("div", { id: "call-stack" }); document.body.append(stack); }
+    stack.append(el);
+  }
+  calls[c.id] = c;
+  const live = !["ended", "busy", "no answer", "failed", "canceled"].includes(c.state);
+  const who = c.kind === "owner" ? (c.direction === "inbound" ? "You (calling in)" : "Your phone") : (c.name || c.number);
+  const mins = Math.floor((c.seconds || 0) / 60), secs = String((c.seconds || 0) % 60).padStart(2, "0");
+  el.className = "call-card " + (live ? "live" : "done") + (c.needs_decision ? " decide" : "");
+  el.innerHTML = "";
+  el.append(...[
+    h("div", { class: "call-head" }, h("span", { class: "call-state" }, c.state.toUpperCase()),
+      live ? h("button", { class: "call-x", title: "Hang up", "aria-label": "Hang up", onclick: () => api("/api/phone", { method: "POST", body: { action: "hangup", id: c.id } }) }, "✕")
+           : h("button", { class: "call-x", title: "Close", "aria-label": "Close", onclick: () => el.remove() }, "✕")),
+    h("div", { class: "call-who" }, who), h("div", { class: "call-num" }, `${c.number}${c.state === "on the call" ? ` · ${mins}:${secs}` : ""}`),
+    ...(live ? (c.transcript || []).slice(-3).map(([w, t]) => h("div", { class: "call-line" }, h("b", {}, w + ": "), t)) : []),
+    !live && c.summary ? h("div", { class: "call-summary" }, c.summary) : null,
+    !live && c.needs_decision ? h("div", { class: "call-ask" }, "Needs your decision — tell Edwin what to do.") : null].filter(Boolean));
+  if (!live) setTimeout(() => { if (!calls[c.id] || ["ended", "busy", "no answer", "failed", "canceled"].includes(calls[c.id].state)) el.remove(); }, c.needs_decision ? 120000 : 30000);
 }
 
 function setStandby(on) {

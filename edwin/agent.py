@@ -187,6 +187,8 @@ class Agent:
                 return out
             # handed to Claude: continue below with the same conversation
         model = s.deep_model if deep else s.model
+        if sid.startswith("call-") and s.phone_owner_fast and not deep:
+            model = s.fast_model            # phone calls: quick replies, lower cost
         effort = "high" if deep else s.effort
         final_texts: list[str] = []
         pending_tool_uses: list[dict] = []

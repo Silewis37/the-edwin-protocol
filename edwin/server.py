@@ -663,6 +663,89 @@ async def update_status(request: Request):
     return {**status(edwin.settings.data_path / "update.log"), "version": __version__}
 
 
+# ── Phone calls (SignalWire / Twilio) ───────────────────────────────
+def _phone_key_ok(key: str) -> None:
+    import hmac as _hm
+    if not _hm.compare_digest(key, edwin.phone.secret()):
+        raise HTTPException(404)
+
+
+async def _phone_form(request: Request) -> dict:
+    form = dict(await request.form())
+    sig = request.headers.get("x-twilio-signature", "")
+    if sig and (edwin.settings.phone_provider or "signalwire") == "twilio":
+        from .phone import twilio_signature_ok
+        url = edwin.settings.public_base_url.rstrip("/") + request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        if not twilio_signature_ok(edwin.settings.phone_auth_token, url, {k: str(v) for k, v in form.items()}, sig):
+            raise HTTPException(403, "bad signature")
+    return form
+
+
+@app.post("/api/phone/{key}/twiml")
+async def phone_twiml(key: str, request: Request, c: str = ""):
+    _phone_key_ok(key)
+    await _phone_form(request)
+    call = edwin.phone.calls.get(c)
+    if not call:
+        return Response('<?xml version="1.0"?><Response><Hangup/></Response>', media_type="application/xml")
+    return Response(edwin.phone.twiml(call), media_type="application/xml")
+
+
+@app.post("/api/phone/{key}/status")
+async def phone_status(key: str, request: Request, c: str = ""):
+    _phone_key_ok(key)
+    form = await _phone_form(request)
+    call = edwin.phone.calls.get(c)
+    if call:
+        edwin.phone.status(call, str(form.get("CallStatus", "")))
+    return Response("", status_code=204)
+
+
+@app.post("/api/phone/{key}/incoming")
+async def phone_incoming(key: str, request: Request):
+    """Set this as the 'A call comes in' webhook for Edwin's number."""
+    _phone_key_ok(key)
+    form = await _phone_form(request)
+    call = edwin.phone.incoming(str(form.get("From", "")), str(form.get("CallSid", "")))
+    return Response(edwin.phone.twiml(call), media_type="application/xml")
+
+
+@app.websocket("/api/phone/stream")
+async def phone_stream(websocket: WebSocket):
+    await edwin.phone.serve_stream(websocket)
+
+
+@app.get("/api/phone")
+async def phone_info(request: Request):
+    authed(request)
+    p = edwin.phone
+    return {"missing": p.configured(), "incoming_url": p.url("incoming") if edwin.settings.public_base_url else "",
+            "calls": [c.public() for c in sorted(p.calls.values(), key=lambda c: -c.started)][:20],
+            "recent": edwin.db.query("SELECT ts, data FROM activity WHERE kind='phone_call' ORDER BY id DESC LIMIT 20")}
+
+
+@app.post("/api/phone")
+async def phone_action(request: Request):
+    """{"action": "hangup", "id"} | {"action": "test"} (Edwin calls your phone)"""
+    authed(request)
+    b = await request.json()
+    p = edwin.phone
+    if b.get("action") == "hangup":
+        c = p.calls.get(b.get("id", ""))
+        if c:
+            await p.finish(c, outcome="hung up from the HUD")
+        return {"ok": True}
+    if b.get("action") == "test":
+        try:
+            await p.call_owner(f"Hello, {edwin.people.owner().honorific or edwin.settings.honorific}. This is "
+                               f"{edwin.settings.assistant_name} testing the phone line. Say something and I'll "
+                               "answer, or say goodbye to hang up.", reason="test call")
+        except Exception as ex:
+            return {"ok": False, "error": str(ex)}
+        return {"ok": True}
+    return {"ok": False, "error": "Unknown action."}
+
+
 # ── Local AI (Ollama) ───────────────────────────────────────────────
 @app.get("/api/local")
 async def local_status(request: Request):

@@ -449,6 +449,14 @@ Try first with **Environment: sandbox** and Development keys if you want to see 
 3. Message your new bot anything. Edwin replies with your **chat ID** and shows a notification. Paste that number into **Allowed chat IDs** → Save.
 4. Now text or send **voice notes** to your bot; Edwin answers there. Only chat IDs on the list are allowed. Urgent alerts are also sent to you on Telegram.
 
+### Real phone calls (≈ $1.75 a month)
+Edwin gets his own phone number (SignalWire, the cheapest, or Twilio). Then:
+- **He calls businesses for you:** "Call Luigi's and book a table for three at seven." You approve the number and his brief. He says he's an AI assistant, won't agree to anything outside the brief, and reports back ("Seven's full, they can do eight. Shall I take it?"). A live call card on the HUD shows the conversation.
+- **He rings your phone:** reminders (*Ring my phone for reminders*), or "call me in ten minutes". Answer and talk to him normally; a missed call falls back to the usual alert.
+- **You call him:** from your mobile you reach the full Edwin by voice. Approvals are asked and answered on the call ("Shall I send it?" "Yes"). Anyone else gets a polite message-taker, and you get the message.
+
+Setup takes about 15 minutes: a SignalWire or Twilio number, an https Public URL for Edwin (Tailscale Funnel or Cloudflare Tunnel, both free), and pasting one address into your number's settings. Follow **Settings → Integrations → Phone calls → Full setup guide**.
+
 ### Phone push alerts with ntfy (free, no account)
 1. Install **ntfy** (App Store / Play Store).
 2. Tap **+** → subscribe to a topic with a long random name, e.g. `edwin-sam-7f3k29xq` (anyone who knows the name could read it — make it unguessable).

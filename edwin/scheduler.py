@@ -98,7 +98,19 @@ class Scheduler:
                 text = spec.get("message") or j["title"]
                 who = spec.get("person")
                 result = text
-                await e.notify(f"Reminder{(' for ' + who) if who else ''}", text, priority="high", speak=True)
+                called = False
+                if e.settings.phone_reminder_calls and e.settings.owner_phone and not e.phone.configured() and \
+                        (not who or e.people.resolve_typed(who).role == "owner"):
+                    try:
+                        from .prompts import greeting_for
+                        h = e.people.owner().honorific or e.settings.honorific
+                        await e.phone.call_owner(f"{greeting_for(e.now().hour)}, {h}. A reminder: {text}. "
+                                                 "Anything you'd like me to do about it?", reason=text)
+                        called = True
+                    except Exception as ex:
+                        log.warning("reminder call failed: %s", ex)
+                await e.notify(f"Reminder{(' for ' + who) if who else ''}", text, priority="high",
+                               speak=not called, push=not called)
             elif kind == "task":
                 person = e.people.resolve_typed(spec.get("person"))
                 sid = f"bg-{j['id']}"
