@@ -10,16 +10,33 @@ It uses **OwnTracks**, a free open-source app for iPhone and Android. Your phone
 
 ## 1. Give Edwin an https address (once)
 
-To get updates when you're away from home, your phone needs to reach Edwin over the internet. Use the same free option as phone calls:
+To get updates when you're away from home, your phone needs to reach Edwin over the internet. The free, easy way is **Tailscale Funnel**. It gives Edwin a private https address without opening ports on your router.
 
-- **Tailscale Funnel**, on the machine running Edwin: `tailscale funnel --bg 8750`. It prints an address like `https://edwin-server.tail1234.ts.net`.
-- **Cloudflare Tunnel**, if you have a domain on Cloudflare: public hostname → `http://localhost:8750`.
+### On a Windows desktop
 
-Put it in **Settings → General → Public URL** → Save. Only the private location link is reachable without your access token; the rest of Edwin stays locked.
+1. Install **Tailscale** from tailscale.com/download and sign in (free).
+2. Open **PowerShell** and run:
+   ```
+   tailscale funnel --bg 8750
+   ```
+   The first time, it prints a link to turn on Funnel (and HTTPS) for your account. Open it, click **Enable**, then run the command again.
+3. It prints your address, like `https://desktop-sam.tail1234.ts.net`. Open that address on your phone with Wi-Fi **off**. You should see Edwin's sign-in page.
+4. In Edwin: **Settings → General → Public URL** → paste the address → **Save**. The phone cards now show links that start with that address.
+5. Keep the PC awake: Windows **Settings → System → Power → Screen and sleep → When plugged in, put my device to sleep after: Never** (the screen can still turn off).
 
-Use the machine that stays on (your Ubuntu server is ideal). If Edwin is off, OwnTracks keeps the points and sends them when he's back, so nothing is lost.
+Funnel keeps running after restarts; Tailscale runs in the background. To turn it off: `tailscale funnel --bg off` (older versions: `tailscale funnel reset`).
 
-> No public address? Install **Tailscale** (not Funnel) on the phone and the Edwin machine and use the Tailscale address instead. It works anywhere, but the Tailscale VPN has to stay on on the phone.
+### On the Ubuntu server
+
+The same thing: `sudo tailscale funnel --bg 8750`, then put the printed address in Public URL. A server that's always on is the most reliable home for tracking.
+
+### Or Cloudflare Tunnel
+
+If you have a domain on Cloudflare: Zero Trust → Networks → Tunnels → create a tunnel → public hostname `edwin.yourdomain.com` → service `http://localhost:8750`.
+
+**Is this safe?** Only the private phone links (and the phone-call webhooks) work without your access token. Everything else asks for the token, including from the internet through the tunnel. If Edwin is off when you're out, OwnTracks keeps the points and sends them when he's back, so nothing is lost.
+
+> No Funnel? Install **Tailscale** on the phone too and use the PC's Tailscale address (`http://desktop-sam:8750`, with Edwin's host set to 0.0.0.0). It works anywhere, but the Tailscale VPN has to stay on on the phone.
 
 ## 2. Register the phone
 
@@ -76,7 +93,7 @@ Or just say: **"Edwin, save this spot as the gym."** He uses the phone's current
 - **Only track phones whose owners agreed to it.** Each family member installs OwnTracks themselves, on their own phone, with their own private link from their own device card. They can see the tracking icon and stop it any time. Edwin is built for people who've agreed to share; it isn't for following someone secretly. In many places that's illegal.
 - Turn off **Keep a location history** to keep only the latest position. **Delete location history** wipes every saved point.
 - Place names come from **OpenStreetMap** (about one lookup per new neighbourhood, cached). The coordinates go to OpenStreetMap's servers to get the address; nothing else does.
-- The map images come from CARTO's free basemap (built from OpenStreetMap data). They load only on screens where you open Edwin.
+- The street map comes from OpenFreeMap (free, no account, built from OpenStreetMap data). It loads only on screens where you open Edwin.
 
 ## Troubleshooting
 

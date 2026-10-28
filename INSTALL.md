@@ -290,7 +290,7 @@ In Settings → Presence, open your phone's card and **copy its private link** (
 
 The Shortcuts / MacroDroid steps above tell Edwin when you arrive at or leave home. For **continuous tracking anywhere** (a live map on the HUD, "Where's my phone?", "Where was I yesterday?", and alerts when you get to Work or the Gym), install the free **OwnTracks** app instead (or as well):
 
-1. Give Edwin an https **Public URL** (Tailscale Funnel or Cloudflare Tunnel, free; see the phone-calls guide), so the phone reaches him from anywhere.
+1. Give Edwin an https **Public URL** so the phone reaches him from anywhere. On a Windows desktop: install **Tailscale**, sign in, run `tailscale funnel --bg 8750` in PowerShell (enable Funnel at the link it prints the first time), and paste the `https://…ts.net` address it prints into **Settings → General → Public URL**. Set the PC to never sleep when plugged in. Requests through the tunnel still need your access token, except the private phone links.
 2. OwnTracks → Settings → **Mode: HTTP**, **URL / Host:** the phone's private link from its card. Leave the username and password empty.
 3. Location permission **Always** (iPhone) / **All the time** plus **Battery: Unrestricted** (Android). Choose **Significant changes** mode for low battery use.
 4. Add places in **Settings → Presence → Named places** (`Work = 400 Fayetteville St, Raleigh NC, 150`), or say "Edwin, save this spot as the gym".

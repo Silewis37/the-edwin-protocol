@@ -50,14 +50,29 @@ def _token_ok(tok: str | None) -> bool:
     return bool(tok) and hmac.compare_digest(tok, edwin.settings.auth_token)
 
 
-def _trusted_local(host: str | None) -> bool:
-    return host in LOOPBACK and edwin.settings.host in LOOPBACK
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "forwarded",
+                 "cf-connecting-ip", "cf-ray", "tailscale-funnel-request", "tailscale-user-login", "via")
+
+
+def _trusted_local(host: str | None, headers=None) -> bool:
+    """Only someone sitting at this computer skips the token. A tunnel (Tailscale Funnel/Serve, Cloudflare, ngrok,
+    a reverse proxy) also connects from 127.0.0.1, so anything relayed — forwarding headers, or a Host that isn't
+    this machine's loopback name — must use the token like everyone else."""
+    if host not in LOOPBACK or edwin.settings.host not in LOOPBACK:
+        return False
+    if headers is not None:
+        if any(h in headers for h in PROXY_HEADERS):
+            return False
+        name = headers.get("host", "").rsplit(":", 1)[0].strip("[]").lower()
+        if name and name not in LOOPBACK:
+            return False
+    return True
 
 
 def authed(request: Request) -> None:
     tok = (request.headers.get("authorization", "").removeprefix("Bearer ").strip()
            or request.cookies.get("edwin_token") or request.query_params.get("token"))
-    if _token_ok(tok) or _trusted_local(request.client.host if request.client else None):
+    if _token_ok(tok) or _trusted_local(request.client.host if request.client else None, request.headers):
         return
     raise HTTPException(401, "Unauthorized — open Edwin with your access token.")
 
@@ -951,7 +966,7 @@ async def oauth_accounts(provider: str, request: Request):
 async def ws(websocket: WebSocket):
     tok = websocket.query_params.get("token") or websocket.cookies.get("edwin_token")
     host = websocket.client.host if websocket.client else None
-    if not (_token_ok(tok) or _trusted_local(host)):
+    if not (_token_ok(tok) or _trusted_local(host, websocket.headers)):
         await websocket.close(code=4401)
         return
     await websocket.accept()

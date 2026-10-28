@@ -4,19 +4,33 @@ import { $, h, api, timeAgo } from "./ui.js";
 
 let L = null, map = null, layer = null, loading = null, selected = "", fitted = false, lastData = null;
 
+const CDN = {
+  leafletCss: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+  leaflet: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+  glCss: "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css",
+  gl: "https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js",
+  glLeaflet: "https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js",
+};
+// OpenFreeMap: free street maps, no API key, no limits (OpenStreetMap's own tile servers block apps like this one).
+const STYLE = "https://tiles.openfreemap.org/styles/dark";
+
+const addCss = (href) => document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
+const addJs = (src) => new Promise((ok, fail) => {
+  const s = document.createElement("script");
+  s.src = src; s.onload = ok; s.onerror = () => fail(new Error(`couldn't load ${src}`));
+  document.head.append(s);
+});
+
 function loadLeaflet() {
   if (L) return Promise.resolve(L);
   if (loading) return loading;
-  loading = new Promise((ok, fail) => {
-    const css = document.createElement("link");
-    css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-    document.head.append(css);
-    const s = document.createElement("script");
-    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    s.onload = () => { L = window.L; ok(L); };
-    s.onerror = () => { loading = null; fail(new Error("map library unavailable")); };
-    document.head.append(s);
-  });
+  addCss(CDN.leafletCss); addCss(CDN.glCss);
+  loading = (async () => {
+    await addJs(CDN.leaflet);
+    try { await addJs(CDN.gl); await addJs(CDN.glLeaflet); } catch { /* no street map; pins and trail still work */ }
+    L = window.L;
+    return L;
+  })().catch((e) => { loading = null; throw e; });
   return loading;
 }
 
@@ -56,10 +70,13 @@ function people(d) {
 function draw(d) {
   if (!map) {
     map = L.map("map", { zoomControl: false, attributionControl: true, worldCopyJump: true });
-    // CARTO's free dark basemap (OpenStreetMap data). OSM's own tile servers block apps like this one.
-    L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      { maxZoom: 20, subdomains: "abcd", referrerPolicy: "strict-origin-when-cross-origin",
-        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>' }).addTo(map);
+    if (L.maplibreGL) {
+      try {
+        L.maplibreGL({ style: STYLE, attributionControl: false }).addTo(map);
+      } catch { /* WebGL unavailable */ }
+    }
+    map.attributionControl.setPrefix(false);
+    map.attributionControl.addAttribution('<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>');
     L.control.zoom({ position: "topright" }).addTo(map);
     layer = L.layerGroup().addTo(map);
     new ResizeObserver(() => map.invalidateSize()).observe($("#map"));

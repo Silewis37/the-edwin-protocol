@@ -104,6 +104,15 @@ async def main():
         m = r.json()
         assert m["devices"][0]["city"].startswith("Paris") and len(m["track"]) >= 10
         assert {p["name"] for p in m["places"]} == {"Work", "Home"}
+        # a tunnel (Funnel / Cloudflare) connects from 127.0.0.1 too: it must still need the token
+        assert (await cl.get("/api/locations")).status_code == 401                       # Host: t (not loopback)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, client=("127.0.0.1", 5000)),
+                                 base_url="http://127.0.0.1:8750") as lc:
+        assert (await lc.get("/api/locations")).status_code == 200                       # at the computer
+        for hdr in ({"X-Forwarded-For": "8.8.8.8"}, {"Tailscale-Funnel-Request": "?1"}, {"CF-Connecting-IP": "1.1.1.1"}):
+            assert (await lc.get("/api/locations", headers=hdr)).status_code == 401, hdr
+        assert (await lc.get("/api/locations", headers={"Host": "edwin.tail1234.ts.net"})).status_code == 401
+        assert (await lc.get(f"/api/presence/{key}", headers={"X-Forwarded-For": "8.8.8.8"})).status_code == 200
 
     # geocoding is cached per ~100 m cell
     n = len(geocalls)
