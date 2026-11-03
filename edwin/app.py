@@ -73,6 +73,8 @@ class Edwin:
         self.dashboard = Dashboard(self)
         from .locations import Locations
         self.locations = Locations(self)
+        from .tunnel import Tunnel
+        self.tunnel = Tunnel(self)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)
@@ -85,6 +87,7 @@ class Edwin:
         self.presence.start()
         self.telegram.start()
         self.discord.start()
+        self.tunnel.start()
         asyncio.create_task(self.mcp.start())
         if self.settings.stt_provider == "whisper":
             asyncio.create_task(asyncio.to_thread(self.stt.warm))

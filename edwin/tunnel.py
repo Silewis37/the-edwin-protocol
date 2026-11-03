@@ -1,0 +1,213 @@
+"""Keeps Edwin reachable from the internet through Tailscale Funnel.
+
+Twilio, OwnTracks and the phone app reach Edwin at the Public URL (https://<pc>.<tailnet>.ts.net). That name only
+exists on the internet while Funnel is on, so after a restart, a Tailscale sign-out or a crash, calls fail with
+"Unknown host" / "application error". This watcher checks every few minutes, switches Funnel back on, and alerts
+the owner (phone push / Telegram) when it can't fix it itself.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import shutil
+import sys
+import time
+from typing import TYPE_CHECKING
+from urllib.parse import urlparse
+
+if TYPE_CHECKING:
+    from .app import Edwin
+
+log = logging.getLogger("edwin.tunnel")
+
+CHECK_EVERY = 300          # seconds
+WINDOWS_PATHS = (r"C:\Program Files\Tailscale\tailscale.exe", r"C:\Program Files (x86)\Tailscale\tailscale.exe")
+MAC_PATHS = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale")
+
+
+def find_cli() -> str:
+    found = shutil.which("tailscale")
+    if found:
+        return found
+    for p in (WINDOWS_PATHS if os.name == "nt" else MAC_PATHS if sys.platform == "darwin" else ()):
+        if os.path.exists(p):
+            return p
+    return ""
+
+
+class Tunnel:
+    def __init__(self, edwin: "Edwin"):
+        self.edwin = edwin
+        self.cli = ""
+        self.state = "unknown"     # ok | fixed | off | needs_login | stopped | no_funnel | not_installed | error | unused
+        self.detail = ""
+        self.checked = 0.0
+        self.fixed_at = 0.0
+        self._alerted = ""          # the problem we last told the owner about (so we don't repeat it every 5 min)
+        self._task: asyncio.Task | None = None
+        self._lock = asyncio.Lock()
+
+    # ── what we're responsible for ──
+    def host(self) -> str:
+        return (urlparse(self.edwin.settings.public_base_url or "").hostname or "").lower()
+
+    def managed(self) -> bool:
+        """Only a Public URL on a Tailscale name (…ts.net) is ours to keep up."""
+        return bool(self.edwin.settings.auto_funnel) and self.host().endswith(".ts.net")
+
+    # ── running the CLI ──
+    async def _run(self, *args: str, timeout: float = 20) -> tuple[int, str]:
+        kw = {}
+        if os.name == "nt":
+            kw["creationflags"] = 0x08000000           # CREATE_NO_WINDOW: no flashing console
+        try:
+            p = await asyncio.create_subprocess_exec(self.cli, *args, stdout=asyncio.subprocess.PIPE,
+                                                     stderr=asyncio.subprocess.STDOUT, **kw)
+            out, _ = await asyncio.wait_for(p.communicate(), timeout)
+            return p.returncode or 0, out.decode("utf-8", "replace").strip()
+        except asyncio.TimeoutError:
+            try:
+                p.kill()
+            except Exception:
+                pass
+            return 124, "timed out"
+        except OSError as e:
+            return 127, str(e)
+
+    async def _json(self, *args: str) -> dict:
+        code, out = await self._run(*args, "--json")
+        if code != 0:
+            raise RuntimeError(out[-300:] or f"exit {code}")
+        start = out.find("{")
+        return json.loads(out[start:]) if start >= 0 else {}
+
+    def _funnel_on(self, cfg: dict, host: str) -> bool:
+        port = self.edwin.settings.port
+        allow = cfg.get("AllowFunnel") or {}
+        if not any(v and k.split(":")[0].lower() == host for k, v in allow.items()):
+            return False
+        for hp, web in (cfg.get("Web") or {}).items():
+            if hp.split(":")[0].lower() != host:
+                continue
+            for h in (web.get("Handlers") or {}).values():
+                proxy = str(h.get("Proxy", ""))
+                if proxy.rstrip("/").endswith(f":{port}") or proxy.rstrip("/") == str(port):
+                    return True
+        return False
+
+    # ── check & repair ──
+    async def check(self, repair: bool = True) -> dict:
+        async with self._lock:
+            await self._check(repair)
+        self.checked = time.time()
+        await self._maybe_alert()
+        return self.status()
+
+    async def _check(self, repair: bool) -> None:
+        if not self.managed():
+            self.state, self.detail = "unused", ""
+            return
+        self.cli = self.cli or find_cli()
+        if not self.cli:
+            self.state = "not_installed"
+            self.detail = "Tailscale isn't installed on this computer, so the Public URL can't work from here."
+            return
+        try:
+            st = await self._json("status")
+        except Exception as e:
+            self.state, self.detail = "error", f"Tailscale isn't responding ({e}). Is the Tailscale app running?"
+            return
+        backend = st.get("BackendState", "")
+        me = (st.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
+        if backend == "NeedsLogin" or backend == "NeedsMachineAuth":
+            self.state, self.detail = "needs_login", "Tailscale is signed out. Open Tailscale on this computer and log in."
+            return
+        if backend == "Stopped":
+            if repair:
+                await self._run("up", timeout=30)
+                try:
+                    backend = (await self._json("status")).get("BackendState", "")
+                except Exception:
+                    backend = "Stopped"
+            if backend != "Running":
+                self.state, self.detail = "stopped", "Tailscale is switched off. Open Tailscale and click Connect."
+                return
+        if backend != "Running":
+            self.state, self.detail = "error", f"Tailscale is {backend or 'not ready'}."
+            return
+        host = self.host()
+        if me and me != host:
+            self.state = "error"
+            self.detail = (f"The Public URL is {host}, but this computer is {me} on Tailscale. "
+                           f"Set the Public URL to https://{me} (Settings → General).")
+            return
+        try:
+            cfg = await self._json("funnel", "status")
+        except Exception:
+            cfg = {}
+        if self._funnel_on(cfg, host):
+            if self.state not in ("ok", "fixed"):
+                self.state = "ok"
+            self.detail = ""
+            return
+        if not repair:
+            self.state, self.detail = "off", "Funnel is off, so calls and phone links can't reach Edwin."
+            return
+        code, out = await self._run("funnel", "--bg", str(self.edwin.settings.port), timeout=40)
+        try:
+            cfg = await self._json("funnel", "status")
+        except Exception:
+            cfg = {}
+        if self._funnel_on(cfg, host):
+            self.state, self.detail, self.fixed_at = "fixed", "", time.time()
+            log.info("Tailscale Funnel was off — switched it back on.")
+            self.edwin.db.log("alert", {"title": "Remote access restored",
+                                        "body": "Tailscale Funnel was off; Edwin switched it back on."})
+            return
+        low = out.lower()
+        if "funnel" in low and ("not enabled" in low or "enable" in low or "https://login.tailscale.com" in low):
+            self.state = "no_funnel"
+            self.detail = ("Funnel isn't allowed on your Tailscale account yet. Run `tailscale funnel 8750` once on this "
+                           "computer and open the link it prints to enable it.")
+        elif "access denied" in low or "permission" in low or "operator" in low:
+            self.state = "error"
+            self.detail = ("Tailscale refused (permissions). On Windows, open PowerShell as administrator once and run "
+                           "`tailscale funnel --bg 8750`; on Linux run `sudo tailscale set --operator=$USER`.")
+        else:
+            self.state, self.detail = "error", f"Couldn't switch Funnel on: {out[-200:] or 'no output'}"
+
+    async def _maybe_alert(self) -> None:
+        bad = self.state in ("needs_login", "stopped", "no_funnel", "not_installed", "error", "off")
+        if not bad:
+            if self._alerted:
+                self._alerted = ""
+            return
+        if self._alerted == self.state + self.detail:
+            return
+        self._alerted = self.state + self.detail
+        try:
+            await self.edwin.notify("Remote access is down",
+                                    f"Phone calls, location and the phone app can't reach Edwin. {self.detail}",
+                                    priority="high")
+        except Exception:
+            pass
+
+    def status(self) -> dict:
+        return {"state": self.state, "detail": self.detail, "checked": self.checked, "fixed_at": self.fixed_at,
+                "host": self.host(), "managed": self.managed()}
+
+    # ── loop ──
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._loop())
+
+    async def _loop(self) -> None:
+        await asyncio.sleep(5)               # let Tailscale finish starting after a reboot
+        while True:
+            try:
+                await self.check()
+            except Exception as e:           # never let the watcher die
+                log.warning("tunnel check failed: %s", e)
+            await asyncio.sleep(CHECK_EVERY if self.state in ("ok", "fixed", "unused") else 60)

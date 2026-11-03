@@ -66,6 +66,7 @@ class Settings:
     phone_calls_per_hour: int = 6
     phone_allow_international: bool = False
     phone_keep_transcripts: bool = False      # save call transcripts with the summary
+    auto_funnel: bool = True                  # keep Tailscale Funnel on when the Public URL is a …ts.net address
     # Worldwide location (OwnTracks / Shortcuts / MacroDroid) — see edwin/locations.py
     location_tracking: bool = True            # keep a history of GPS fixes from registered phones
     location_history_days: int = 30           # delete older points

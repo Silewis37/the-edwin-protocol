@@ -72,6 +72,7 @@ Put the https address in Edwin → this card → **Public URL** → Save. Edwin 
 |---|---|
 | "Set a Public URL starting with https://" | Step 1. The address must work from your phone's browser (it shows a login page). |
 | Your phone rings but there's silence | The phone company can't open the audio stream: check the Public URL is https and reachable, and that `/api/phone/stream` isn't blocked by a proxy. Cloudflare and Tailscale both support it. |
+| "Application error" and Twilio's log says **Unknown host …ts.net** | Tailscale Funnel was off (the ts.net name only exists while Funnel is on) or the computer was asleep/offline. Edwin now checks Funnel every 5 minutes and switches it back on, and alerts you if he can't (signed out of Tailscale, Funnel not enabled). See Settings → General → Server. Keep the PC from sleeping. |
 | Calling Edwin's number gives an error message | The number's incoming-call webhook isn't set to the address on this card (method POST), or Edwin isn't running. |
 | Edwin doesn't hear you | Whisper must be installed on the Edwin machine (Settings → Voice shows it). |
 | Long pauses before he answers | Normal is 1–2 seconds. Use the fast model (on by default). A GPU makes Whisper faster on the Edwin machine. |

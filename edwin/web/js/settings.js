@@ -127,10 +127,28 @@ function general(el, st) {
     h("h3", {}, "Journal"),
     fields(field("daily_journal", "Write a daily journal file every evening", "bool"), field("journal_time", "Time", "text", { placeholder: "21:30" })),
     h("h3", {}, "Server"),
+    remoteBox(),
     fields(field("public_base_url", "Public URL", "text", { placeholder: "https://your-pc.tail1234.ts.net", help: "The https address Edwin is reachable at from anywhere (Tailscale Funnel or Cloudflare Tunnel). Used for the phone app, phone calls, location tracking and Google/QuickBooks sign-in." })),
     saveBar(),
   );
   el.append(phoneAppBox());
+}
+
+// ── Remote access (Tailscale Funnel watcher) ─────────────────────
+function remoteBox() {
+  const line = h("p", { class: "tiny" }, "");
+  const show = (t) => {
+    line.innerHTML = "";
+    if (!t.managed) { line.append(t.host ? "Edwin keeps Funnel on only for a Tailscale (…ts.net) Public URL." : "Set a Public URL (your Tailscale Funnel address) to use Edwin, phone calls and location from anywhere."); return; }
+    const ok = t.state === "ok" || t.state === "fixed";
+    line.append(h("b", { style: `color:${ok ? "var(--ice)" : "var(--gold)"}` }, ok ? "● Remote access online" : t.state === "unknown" ? "● Checking…" : "● Remote access down"),
+      ok ? ` · Funnel on for ${t.host}${t.fixed_at ? ` · last switched back on ${timeAgo(t.fixed_at)}` : ""}. Edwin checks every 5 minutes and turns it back on if it drops.`
+         : t.detail ? ` · ${t.detail}` : "");
+  };
+  api("/api/tunnel").then(show).catch(() => {});
+  return h("div", {}, h("div", { class: "row", style: "align-items:center;gap:10px" }, line,
+    h("button", { class: "btn small", onclick: async () => { line.textContent = "Checking…"; show(await api("/api/tunnel", { method: "POST" })); } }, "Check now")),
+    fields(field("auto_funnel", "Keep Tailscale Funnel switched on automatically", "bool")));
 }
 
 // ── Use Edwin on a phone (home-screen app) ───────────────────────

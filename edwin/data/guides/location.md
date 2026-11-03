@@ -24,7 +24,7 @@ To get updates when you're away from home, your phone needs to reach Edwin over 
 4. In Edwin: **Settings → General → Public URL** → paste the address → **Save**. The phone cards now show links that start with that address.
 5. Keep the PC awake: Windows **Settings → System → Power → Screen and sleep → When plugged in, put my device to sleep after: Never** (the screen can still turn off).
 
-Funnel keeps running after restarts; Tailscale runs in the background. To turn it off: `tailscale funnel --bg off` (older versions: `tailscale funnel reset`).
+Edwin also checks Funnel every 5 minutes and switches it back on if it has dropped (Settings → General → Server shows the status), and warns you on your phone if he can't — for example if Tailscale signed out. To turn it off: `tailscale funnel --bg off` (older versions: `tailscale funnel reset`).
 
 ### On the Ubuntu server
 

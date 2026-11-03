@@ -81,6 +81,13 @@ class Dashboard:
         need = sum(1 for i in st if i["switched_on"] and not i["enabled"])
         out.append({"id": "integrations", "name": "Integrations", "detail": f"{on} active" + (f" · {need} need setup" if need else ""),
                     "level": "ok"})
+        t = getattr(e, "tunnel", None)
+        if t and t.managed():
+            lbl = {"ok": "Online", "fixed": "Online (restored)", "unknown": "Checking…", "needs_login": "Tailscale signed out",
+                   "stopped": "Tailscale off", "no_funnel": "Funnel not enabled", "not_installed": "Tailscale missing",
+                   "off": "Funnel off"}.get(t.state, "Down · see Settings")
+            out.append({"id": "remote", "name": "Remote access", "detail": lbl,
+                        "level": "ok" if t.state in ("ok", "fixed") else "off" if t.state == "unknown" else "warn"})
         nodes = e.nodes.list()        # this computer + every connected node
         out.append({"id": "computers", "name": "Computers", "detail": f"{len(nodes)} online", "level": "ok"})
         if e.standby_on:

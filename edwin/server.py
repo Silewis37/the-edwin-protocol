@@ -794,6 +794,15 @@ async def phone_stream(websocket: WebSocket):
     await edwin.phone.serve_stream(websocket)
 
 
+@app.api_route("/api/tunnel", methods=["GET", "POST"])
+async def tunnel_api(request: Request):
+    """Remote-access (Tailscale Funnel) status; POST checks now and switches Funnel on if it's off."""
+    authed(request)
+    if request.method == "POST":
+        return await edwin.tunnel.check(repair=True)
+    return edwin.tunnel.status()
+
+
 @app.get("/api/app_link")
 async def app_link(request: Request):
     """The one-time sign-in link for using Edwin on a phone (shown as a QR code in Settings → General)."""
