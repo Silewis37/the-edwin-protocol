@@ -75,6 +75,13 @@ async def main():
     # Tailscale disconnected → `tailscale up`, then Funnel
     setstate(backend="Stopped", funnel=False, up_works=True)
     assert (await t.check())["state"] == "fixed" and ["up"] in calls()
+    # "No State" (service starting / not connected): try `tailscale up`; if it connects, Funnel goes on
+    setstate(backend="NoState", funnel=False, up_works=True)
+    assert (await t.check())["state"] == "fixed" and ["up"] in calls()
+    setstate(backend="NoState", funnel=False)
+    s = await t.check()
+    assert s["state"] == "stopped" and "No State" in s["detail"] and len(notes) == 1, (s, notes)
+    notes.clear()
     # signed out → can't fix: alert once (not every check), with what to do
     setstate(backend="NeedsLogin", funnel=False)
     for _ in range(3):

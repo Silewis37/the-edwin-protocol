@@ -124,6 +124,23 @@ class Tunnel:
         if backend == "NeedsLogin" or backend == "NeedsMachineAuth":
             self.state, self.detail = "needs_login", "Tailscale is signed out. Open Tailscale on this computer and log in."
             return
+        if backend in ("NoState", "Starting", ""):
+            # the Tailscale service is still starting (after a reboot) or isn't connected yet
+            if repair:
+                await asyncio.sleep(3)
+                await self._run("up", timeout=30)
+                try:
+                    backend = (await self._json("status")).get("BackendState", "")
+                except Exception:
+                    backend = "NoState"
+            if backend in ("NoState", "Starting", ""):
+                self.state = "stopped"
+                self.detail = ("Tailscale isn't connected (\"No State\"). Open the Tailscale app and sign in or click "
+                               "Connect. If it won't start, run Restart-Service Tailscale in an administrator PowerShell.")
+                return
+            if backend in ("NeedsLogin", "NeedsMachineAuth"):
+                self.state, self.detail = "needs_login", "Tailscale is signed out. Open Tailscale on this computer and log in."
+                return
         if backend == "Stopped":
             if repair:
                 await self._run("up", timeout=30)
