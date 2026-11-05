@@ -117,8 +117,28 @@ class Tunnel:
         try:
             st = await self._json("status")
         except Exception as e:
-            self.state, self.detail = "error", f"Tailscale isn't responding ({e}). Is the Tailscale app running?"
-            return
+            # The Tailscale service/app isn't running: start it, give it a moment, ask again.
+            started = await self.start_tailscale() if repair else ""
+            try:
+                if not started:
+                    raise RuntimeError(str(e))
+                st = {}
+                for _ in range(6):
+                    await asyncio.sleep(3)
+                    try:
+                        st = await self._json("status")
+                        break
+                    except Exception:
+                        continue
+                if not st:
+                    raise RuntimeError(str(e))
+            except Exception:
+                self.state = "stopped"
+                self.detail = ("Tailscale isn't running on this computer and Edwin couldn't start it"
+                               + (f" ({started})" if started and started != "ok" else "") +
+                               ". Open the Tailscale app. To make this automatic, run Edwin as administrator or "
+                               "set the Tailscale service to start automatically (see the guide).")
+                return
         backend = st.get("BackendState", "")
         me = (st.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
         if backend == "NeedsLogin" or backend == "NeedsMachineAuth":
@@ -194,6 +214,53 @@ class Tunnel:
                            "`tailscale funnel --bg 8750`; on Linux run `sudo tailscale set --operator=$USER`.")
         else:
             self.state, self.detail = "error", f"Couldn't switch Funnel on: {out[-200:] or 'no output'}"
+
+    async def start_tailscale(self) -> str:
+        """Start the Tailscale background service and app. Returns 'ok' when a start was attempted successfully,
+        or a short reason it couldn't be (e.g. needs administrator)."""
+        kw = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
+        async def run(*cmd: str) -> tuple[int, str]:
+            try:
+                p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                         stderr=asyncio.subprocess.STDOUT, **kw)
+                out, _ = await asyncio.wait_for(p.communicate(), 30)
+                return p.returncode or 0, out.decode("utf-8", "replace")
+            except Exception as ex:
+                return 1, str(ex)
+        ok = False
+        reason = ""
+        if os.name == "nt":
+            code, out = await run("sc.exe", "start", "Tailscale")
+            # 0 = started, 1056 = already running
+            ok = code == 0 or "1056" in out
+            if not ok and ("1060" in out or "does not exist" in out.lower()):
+                reason = "the Tailscale service isn't installed"
+            elif not ok and ("5" == str(code) or "access is denied" in out.lower()):
+                reason = "starting the service needs administrator"
+            gui = os.path.join(os.path.dirname(self.cli), "tailscale-ipn.exe")
+            if os.path.exists(gui):
+                try:
+                    await asyncio.create_subprocess_exec(gui, **kw)    # the tray app (it reconnects the user's session)
+                    ok = True
+                except Exception:
+                    pass
+        elif sys.platform == "darwin":
+            code, _ = await run("open", "-a", "Tailscale")
+            ok = code == 0
+        else:
+            for cmd in (("systemctl", "start", "tailscaled"), ("sudo", "-n", "systemctl", "start", "tailscaled")):
+                code, out = await run(*cmd)
+                if code == 0:
+                    ok = True
+                    break
+            if not ok:
+                reason = "starting tailscaled needs root (sudo systemctl enable --now tailscaled)"
+        if ok:
+            log.info("Tailscale wasn't running — started it.")
+            self.edwin.db.log("alert", {"title": "Started Tailscale", "body": "Tailscale wasn't running; Edwin started it."})
+            return "ok"
+        return reason or "couldn't start it"
 
     async def _maybe_alert(self) -> None:
         bad = self.state in ("needs_login", "stopped", "no_funnel", "not_installed", "error", "off")

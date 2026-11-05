@@ -19,6 +19,8 @@ st = json.load(open({str(STATE)!r}))
 a = [x for x in sys.argv[1:] if x != "--json"]
 json.dump(st | {{"calls": st.get("calls", []) + [a]}}, open({str(STATE)!r}, "w"))
 host = "samueldesktop.tailf93383.ts.net"
+if st.get("down"):
+    print("failed to connect to local Tailscale service; is Tailscale running?"); sys.exit(1)
 if a == ["status"]:
     print(json.dumps({{"BackendState": st["backend"], "Self": {{"DNSName": st.get("me", host) + "."}}}}))
 elif a == ["up"]:
@@ -35,6 +37,16 @@ elif a[:2] == ["funnel", "--bg"]:
     print("Available on the internet: https://" + host)
 ''')
 FAKE.chmod(FAKE.stat().st_mode | stat.S_IEXEC)
+SVC = BIN / "systemctl"          # fake service manager: "start tailscaled" brings the service up (if allowed)
+SVC.write_text(f'''#!/usr/bin/env python3
+import json, sys
+st = json.load(open({str(STATE)!r}))
+if st.get("svc_denied"): print("Access denied"); sys.exit(4)
+st["down"] = False; st["svc_started"] = True
+json.dump(st, open({str(STATE)!r}, "w"))
+''')
+SVC.chmod(SVC.stat().st_mode | stat.S_IEXEC)
+(BIN / "sudo").write_text("#!/bin/sh\nexit 1\n"); (BIN / "sudo").chmod(0o755)
 os.environ["PATH"] = f"{BIN}:{os.environ['PATH']}"
 
 from edwin.app import Edwin  # noqa: E402
@@ -82,6 +94,20 @@ async def main():
     s = await t.check()
     assert s["state"] == "stopped" and "No State" in s["detail"] and len(notes) == 1, (s, notes)
     notes.clear()
+    # Tailscale service not running → Edwin starts it, then turns Funnel on
+    import edwin.tunnel as tun
+    async def fast(_s): pass
+    real_sleep = tun.asyncio.sleep
+    tun.asyncio.sleep = fast
+    setstate(backend="Running", funnel=False, down=True)
+    s = await t.check()
+    assert s["state"] == "fixed" and json.loads(STATE.read_text()).get("svc_started"), s
+    # can't start it (needs admin/root) → alert says so
+    setstate(backend="Running", funnel=False, down=True, svc_denied=True)
+    s = await t.check()
+    assert s["state"] == "stopped" and "couldn't start it" in s["detail"] and len(notes) == 1, (s, notes)
+    notes.clear()
+    tun.asyncio.sleep = real_sleep
     # signed out → can't fix: alert once (not every check), with what to do
     setstate(backend="NeedsLogin", funnel=False)
     for _ in range(3):

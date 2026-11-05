@@ -26,6 +26,13 @@ To get updates when you're away from home, your phone needs to reach Edwin over 
 
 Edwin also checks Funnel every 5 minutes and switches it back on if it has dropped (Settings → General → Server shows the status), and warns you on your phone if he can't — for example if Tailscale signed out. To turn it off: `tailscale funnel --bg off` (older versions: `tailscale funnel reset`).
 
+### Keep Tailscale itself running (Windows)
+
+Edwin checks every 5 minutes: if Tailscale isn't running he starts it, reconnects it and turns Funnel back on. Two Tailscale settings make that reliable:
+
+1. Click the Tailscale icon in the tray → **Preferences** (or Settings) → turn on **Run unattended** and **Launch Tailscale at startup**. Without *Run unattended*, Windows disconnects Tailscale when you sign out or before you log in after a restart.
+2. Starting the Tailscale *service* needs administrator rights. It's set to start automatically by default; to double-check, press Win+R → `services.msc` → **Tailscale** → Startup type **Automatic**. If Edwin can't start it, he alerts you with what to do.
+
 ### On the Ubuntu server
 
 The same thing: `sudo tailscale funnel --bg 8750`, then put the printed address in Public URL. A server that's always on is the most reliable home for tracking.
