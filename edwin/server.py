@@ -283,6 +283,32 @@ async def people_del(name: str, request: Request):
     return {"ok": edwin.people.delete(name)}
 
 
+@app.get("/api/access")
+async def access_get(request: Request):
+    """Areas, presets and every person's access profile (PINs never leave the server)."""
+    authed(request)
+    from .access import AREAS, PRESETS, VERIFY
+    return {"areas": [{"id": k, "label": v["label"], "desc": v["desc"]} for k, v in AREAS.items()],
+            "presets": [{"id": k, "label": v["label"], "allow": v["allow"], "verify": v["verify"], "rules": v["rules"]}
+                        for k, v in PRESETS.items()],
+            "verify": [{"id": k, "label": v} for k, v in VERIFY.items()],
+            "people": edwin.access.summary(), "google": [a["label"] for a in edwin.oauth.accounts("google")],
+            "phone_ready": not edwin.phone.configured(), "edwin_number": edwin.settings.phone_number}
+
+
+@app.post("/api/access/{name}")
+async def access_set(name: str, request: Request):
+    authed(request)
+    b = await request.json()
+    try:
+        if b.get("clear"):
+            edwin.access.clear_profile(name)
+            return {"ok": True, "profile": {}}
+        return {"ok": True, "profile": edwin.access.set_profile(name, b)}
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+
+
 @app.post("/api/people/{name}/enroll")
 async def enroll(name: str, request: Request):
     authed(request)
@@ -387,7 +413,7 @@ async def presence_webhook(key: str, request: Request):
     owntracks = "_type" in data or request.headers.get("x-limit-u") is not None
     kind = data.get("_type", "location")
     if owntracks and kind not in ("location", "transition"):
-        return []                       # waypoints, cards, lwt, status… — acknowledged, ignored
+        return edwin.locations.commands_for(d["name"]) if kind == "status" else []
 
     def num(v):
         try:
@@ -413,7 +439,7 @@ async def presence_webhook(key: str, request: Request):
     st = await edwin.presence.gps_update(key, lat, lon, num(data.get("accuracy") or data.get("acc")), event,
                                          batt=batt, vel=vel, ts=ts, charging=charging)
     if owntracks:
-        return []
+        return edwin.locations.commands_for(d["name"])
     return {"ok": True, "zone": st.get("zone"), "distance_m": st.get("distance_m"), "place": st.get("place", ""),
             "city": st.get("city", "")}
 
@@ -430,7 +456,8 @@ async def locations_api(request: Request, device: str = "", hours: float = 24):
         out.append({"name": r["name"], "owner": r["owner"], "lat": st["lat"], "lon": st["lon"],
                     "acc": st.get("loc_acc"), "ts": st.get("loc_ts"), "batt": st.get("batt"),
                     "charging": st.get("charging"), "vel": st.get("vel"), "place": st.get("place", ""),
-                    "city": st.get("city", ""), "street": st.get("street", ""), "zone": st.get("zone")})
+                    "city": st.get("city", ""), "street": st.get("street", ""), "zone": st.get("zone"),
+                    "level": edwin.locations.level(r["name"]), "level_until": edwin.locations.level_until(r["name"])})
     track = []
     if device:
         track = [[p["lat"], p["lon"], p["ts"]] for p in
@@ -439,6 +466,27 @@ async def locations_api(request: Request, device: str = "", hours: float = 24):
               for p in await edwin.locations.places()]
     return {"devices": out, "track": track, "places": places, "tracking": edwin.settings.location_tracking,
             "units": edwin.settings.units}
+
+
+@app.post("/api/locations/frequency")
+async def locations_frequency(request: Request):
+    """{device, level: saver|balanced|live} → sent to OwnTracks at the phone's next check-in."""
+    authed(request)
+    b = await request.json()
+    try:
+        edwin.locations.set_level(b["device"], b.get("level") or "", b.get("minutes"))
+    except (KeyError, ValueError) as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True}
+
+
+@app.post("/api/locations/request")
+async def locations_request(request: Request):
+    """Ask a phone for a fresh fix (delivered when it next checks in)."""
+    authed(request)
+    b = await request.json()
+    edwin.locations.request_fix(b["device"])
+    return {"ok": True}
 
 
 @app.delete("/api/locations")

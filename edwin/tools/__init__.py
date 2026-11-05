@@ -15,7 +15,7 @@ log = logging.getLogger("edwin.tools")
 
 MODULES = [
     "core", "memory", "lists", "creative", "tracker", "scheduler", "files", "code", "browser", "presence_tools",
-    "devices", "apps_tools", "phone_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
+    "devices", "apps_tools", "phone_tools", "access_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
 ]
 
 
@@ -49,6 +49,10 @@ class Registry:
             return False
 
     def allowed(self, t: Tool, person: Person) -> bool:
+        acc = getattr(self.edwin, "access", None)
+        decided = acc.allowed(t, person) if acc else None
+        if decided is not None:
+            return decided
         if person.role == "guest" and not self.edwin.settings.guests_can_use_tools:
             return t.min_role == "guest"
         return person.rank >= ROLE_RANK.get(t.min_role, 1)

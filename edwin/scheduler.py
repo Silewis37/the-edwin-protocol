@@ -109,6 +109,17 @@ class Scheduler:
                         called = True
                     except Exception as ex:
                         log.warning("reminder call failed: %s", ex)
+                elif who and not e.phone.configured():
+                    pr = e.people.resolve_typed(who)
+                    prof = e.access.profile(pr.id) if pr.role != "owner" else None
+                    if prof and prof.get("reminder_calls") and prof.get("phones"):
+                        try:
+                            first = pr.name.split()[0]
+                            await e.phone.call_person(pr.id, f"Hi {first}, it's {e.settings.assistant_name} with a "
+                                                             f"reminder: {text}.", reason=text)
+                            called = True
+                        except Exception as ex:
+                            log.warning("reminder call to %s failed: %s", who, ex)
                 await e.notify(f"Reminder{(' for ' + who) if who else ''}", text, priority="high",
                                speak=not called, push=not called)
             elif kind == "task":

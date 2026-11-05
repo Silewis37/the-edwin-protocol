@@ -22,6 +22,9 @@ def tools(edwin) -> list[Tool]:
 
     async def call_me(a, ctx: ToolContext):
         try:
+            if ctx.person.role != "owner" and ctx.person.id is not None:
+                c = await ph.call_person(ctx.person.id, a.get("message") or "", reason=a.get("message", ""))
+                return f"Ringing {ctx.person.name}'s phone now (call id {c.id})."
             c = await ph.call_owner(a.get("message") or "", reason=a.get("message", ""))
         except Exception as ex:
             return ToolResult(str(ex), is_error=True)

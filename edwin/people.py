@@ -127,6 +127,20 @@ class People:
         return {"ok": True, "samples": len(samples), "consistency": consistency,
                 "closest_other": round(closest, 3), "backend": self.engine.backend}
 
+    def voice_score(self, person_id: int, audio: np.ndarray) -> float | None:
+        """How closely this clip matches one person's voiceprint (cosine, -1..1). None if it can't be measured
+        (clip too short, nobody enrolled, voice recognition unavailable). Never adapts the profile."""
+        row = self.db.one("SELECT embedding FROM people WHERE id=?", (person_id,))
+        if not row or not row["embedding"]:
+            return None
+        emb = self.embedder.embed(audio)
+        if emb is None:
+            return None
+        prof = np.frombuffer(row["embedding"], dtype=np.float32)
+        if prof.shape != emb.shape:
+            return None
+        return float(prof @ emb)
+
     def identify(self, audio: np.ndarray, fallback: Person | None = None) -> tuple[Person, dict]:
         """fallback: the recently identified speaker on this device, used for very short clips ("yes")."""
         s = self.edwin.settings

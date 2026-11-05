@@ -253,7 +253,80 @@ function people(el, st) {
       if (!name.value.trim()) return;
       await api("/api/people", { method: "POST", body: { name: name.value.trim(), role: role.value } }); render();
     } }, "Add")),
-    h("p", { class: "tiny" }, "Owner: full control. Member: personal memories and most tools. Guest: conversation only (unless you allow tools)."));
+    h("p", { class: "tiny" }, "Owner: full control. Member: personal memories and most tools. Guest: conversation only (unless you allow tools). Give someone an access profile (below each person) to choose exactly what they can use, let them call Edwin, and set rules."));
+  accessEditors(list, st);
+}
+
+// ── Access profiles: phone numbers, PIN, how calls are verified, areas, rules ──
+async function accessEditors(list, st) {
+  const a = await api("/api/access").catch(() => null);
+  if (!a) return;
+  const byName = Object.fromEntries(a.people.map((p) => [p.name, p]));
+  [...list.querySelectorAll(".person-card")].forEach((card, i) => {
+    const p = st.people[i];
+    if (!p) return;
+    if (p.role === "owner") { card.after(ownerPhoneBox(a)); return; }
+    card.after(accessBox(p, byName[p.name] || {}, a));
+  });
+}
+function ownerPhoneBox(a) {
+  return h("details", { class: "access" }, h("summary", {}, "Your phone check"),
+    h("p", { class: "tiny" }, "How Edwin makes sure it's really you when you call from your mobile (Settings → Integrations → Phone calls holds your number and PIN)."),
+    fields(field("owner_phone_verify", "When I call Edwin", "select", { options: [["", "PIN if I've set one, otherwise my number"], ...a.verify.map((v) => [v.id, v.label])] }),
+      field("phone_voice_threshold", "Voice match needed on calls (0.30 lenient – 0.60 strict)", "number", { step: "0.01" })),
+    saveBar());
+}
+function accessBox(p, prof, a) {
+  const has = Object.keys(prof).some((k) => ["allow", "preset", "verify"].includes(k));
+  const box = h("details", { class: "access", open: false });
+  const sum = h("summary", {}, has ? `Access · ${(a.presets.find((x) => x.id === prof.preset) || {}).label || "Custom"} · ${prof.allow?.length || 0} areas${prof.phones?.length ? " · can call" : ""}` : "Access: not set (uses their role)");
+  box.append(sum);
+  const cur = { preset: prof.preset || "", allow: [...(prof.allow || [])], verify: prof.verify || "pin", rules: prof.rules || "",
+    phones: (prof.phones || []).join(", "), phone_access: prof.phone_access !== false, google: [...(prof.google || [])], reminder_calls: !!prof.reminder_calls, pin: null };
+  const body = h("div", {});
+  box.append(body);
+  const draw = () => {
+    body.innerHTML = "";
+    const preset = h("select", { style: "width:auto", onchange: (e) => {
+      const pr = a.presets.find((x) => x.id === e.target.value);
+      if (pr) { cur.preset = pr.id; cur.allow = [...pr.allow]; cur.verify = pr.verify; if (!cur.rules.trim()) cur.rules = pr.rules; draw(); }
+    } }, h("option", { value: "" }, "Choose a starting point…"), ...a.presets.map((x) => h("option", { value: x.id, selected: cur.preset === x.id }, x.label)));
+    const areas = h("div", { class: "areas" }, ...a.areas.map((ar) => h("label", { class: "area", title: ar.desc },
+      h("input", { type: "checkbox", checked: cur.allow.includes(ar.id), onchange: (e) => { cur.allow = e.target.checked ? [...new Set([...cur.allow, ar.id])] : cur.allow.filter((x) => x !== ar.id); cur.preset = cur.preset || "custom"; } }),
+      h("span", {}, h("b", {}, ar.label), h("small", {}, ar.desc)))));
+    const phones = h("input", { value: cur.phones, placeholder: "+1 919 555 0100, +1 919 555 0111", oninput: (e) => cur.phones = e.target.value });
+    const pin = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", placeholder: prof.has_pin ? "PIN set — type to change" : "4–10 digits", oninput: (e) => cur.pin = e.target.value });
+    const verify = h("select", { onchange: (e) => cur.verify = e.target.value }, ...a.verify.map((v) => h("option", { value: v.id, selected: cur.verify === v.id }, v.label)));
+    const rules = h("textarea", { rows: 3, class: "field", placeholder: "e.g. Work topics only. Don't discuss pay or my personal life. Only use the AP email account.", oninput: (e) => cur.rules = e.target.value });
+    rules.value = cur.rules;
+    const google = a.google.length > 1 ? h("div", { class: "row", style: "gap:12px;flex-wrap:wrap" }, h("span", { class: "tiny" }, "Google accounts they may use (none ticked = all):"),
+      ...a.google.map((g) => h("label", { class: "switch" }, h("input", { type: "checkbox", checked: cur.google.includes(g), onchange: (e) => { cur.google = e.target.checked ? [...cur.google, g] : cur.google.filter((x) => x !== g); } }), g))) : "";
+    body.append(
+      h("div", { class: "row", style: "gap:10px;align-items:center" }, h("span", { class: "tiny" }, "Preset"), preset),
+      h("p", { class: "tiny" }, "What they can use (hover for details). Settings, people, plugins and updates are always yours only."), areas, google,
+      h("h4", {}, "Calling Edwin"),
+      h("div", { class: "fields" },
+        h("div", { class: "field" }, h("label", {}, "Their phone numbers"), phones, h("small", { class: "help" }, "Calls from these numbers are recognised as them.")),
+        h("div", { class: "field" }, h("label", {}, "Their PIN"), pin, h("small", { class: "help" }, "Lets them prove it's them — also from a number Edwin doesn't know.")),
+        h("div", { class: "field" }, h("label", {}, "How a call proves it's them"), verify, h("small", { class: "help" }, "Voice needs their voice trained above. Phone lines are lower quality than a mic, so “Voice, or PIN” is the safest voice option."))),
+      h("div", { class: "row", style: "gap:16px;flex-wrap:wrap" },
+        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: cur.phone_access, onchange: (e) => cur.phone_access = e.target.checked }), "Can call Edwin"),
+        h("label", { class: "switch" }, h("input", { type: "checkbox", checked: cur.reminder_calls, onchange: (e) => cur.reminder_calls = e.target.checked }), "Ring their phone for their reminders")),
+      h("h4", {}, "Your rules for Edwin about them"), rules,
+      h("div", { class: "row", style: "margin-top:10px;gap:8px" },
+        h("button", { class: "btn primary small", onclick: async () => {
+          const body = { ...cur, preset: cur.preset || "custom", apply_preset: false };
+          if (cur.pin === null || cur.pin === "") delete body.pin;
+          const r = await api(`/api/access/${encodeURIComponent(p.name)}`, { method: "POST", body });
+          if (!r.ok) return toast("Couldn't save", r.error, "high");
+          toast("Access saved", `${p.name}: ${r.profile.allow.length} areas${r.profile.has_pin ? ", PIN set" : ""}.`); render();
+        } }, "Save access"),
+        has ? h("button", { class: "btn small", onclick: async () => { if (!confirm(`Remove ${p.name}'s access profile? They go back to plain "${p.role}" permissions.`)) return; await api(`/api/access/${encodeURIComponent(p.name)}`, { method: "POST", body: { clear: true } }); render(); } }, "Remove profile") : null,
+        prof.has_pin ? h("button", { class: "btn small", onclick: async () => { await api(`/api/access/${encodeURIComponent(p.name)}`, { method: "POST", body: { pin: "" } }); toast("PIN removed"); render(); } }, "Remove PIN") : null),
+      a.phone_ready ? h("p", { class: "tiny" }, `They call Edwin on ${a.edwin_number}.`) : h("p", { class: "tiny" }, "Set up the phone line (Integrations → Phone calls) so they can call."));
+  };
+  draw();
+  return box;
 }
 async function enroll(card, p) {
   $$(".enroll").forEach((e) => e.remove());
@@ -411,7 +484,49 @@ function ownTracksSteps(url, dev, st) {
       h("li", {}, ios ? "Back on the map screen, tap the mode button and choose Significant changes: battery-friendly, updates roughly every 500 m or few minutes. Move gives live tracking but uses more battery."
                       : "On the map screen choose the Significant monitoring mode (battery-friendly). Move mode tracks continuously."),
       h("li", {}, "Tap the publish (↑) button once. This card shows the place within a few seconds, and the HUD map appears.")),
+    frequencyBox(dev, ios),
     guideDetails("location", "Full guide: places, privacy, troubleshooting"));
+}
+const LEVELS = [
+  ["", "The app's own setting", "Edwin doesn't change anything."],
+  ["saver", "Battery saver", "About every 500 m or few minutes while moving (1–3% battery a day)."],
+  ["balanced", "Balanced", "About every 100 m or 2 minutes while moving (roughly 5–10% a day)."],
+  ["live", "Live", "About every 25 m or 30 seconds, like Life360's driving mode. Heavy on battery: best while charging or on a trip."],
+];
+function frequencyBox(dev, ios) {
+  const desc = h("p", { class: "tiny" });
+  const until = h("span", { class: "tiny" });
+  const showDesc = () => { desc.textContent = (LEVELS.find((l) => l[0] === sel.value) || LEVELS[0])[2]; };
+  const sel = h("select", { onchange: showDesc, style: "width:auto" }, ...LEVELS.map(([v, l]) => h("option", { value: v }, l)));
+  const mins = h("select", { style: "width:auto" }, h("option", { value: "" }, "until I change it"), h("option", { value: "30" }, "for 30 minutes"),
+    h("option", { value: "60" }, "for 1 hour"), h("option", { value: "180" }, "for 3 hours"), h("option", { value: "720" }, "for 12 hours"));
+  api(`/api/locations`).then((d) => {
+    const me = (d.devices || []).find((x) => x.name === dev.name);
+    sel.value = me?.level || ""; showDesc();
+    if (me?.level_until) until.textContent = ` · until ${new Date(me.level_until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  }).catch(showDesc);
+  return h("div", {},
+    h("h4", {}, "How often it updates"),
+    h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, sel, mins,
+      h("button", { class: "btn small primary", onclick: async () => {
+        const r = await api("/api/locations/frequency", { method: "POST", body: { device: dev.name, level: sel.value, minutes: mins.value ? Number(mins.value) : null } });
+        if (!r.ok) return toast("Couldn't change it", r.error, "high");
+        toast("Update rate saved", "The phone picks it up the next time it checks in.");
+      } }, "Apply"),
+      h("button", { class: "btn small", onclick: async () => { await api("/api/locations/request", { method: "POST", body: { device: dev.name } }); toast("Fresh location requested", "It arrives the next time the phone checks in."); } }, "Ask for a fresh location"), until),
+    desc,
+    h("p", { class: "tiny" }, "Edwin sends the new setting to OwnTracks when the phone next checks in. Allow it once in the app: ",
+      ios ? "OwnTracks → (i) → Settings → turn on cmd and Remote configuration (shown in Expert mode)."
+          : "OwnTracks → Preferences → Advanced → allow remote commands / remote configuration."),
+    h("details", {}, h("summary", {}, "Or set it by hand in the app"),
+      ios ? h("ol", { class: "steps" },
+        h("li", {}, "Frequent updates: on the OwnTracks map tap the mode button and choose Move. It reports every 100 m or 5 minutes by default."),
+        h("li", {}, "Faster still: iPhone Settings app → OwnTracks → set locatorInterval (seconds, e.g. 30) and locatorDisplacement (metres, e.g. 25)."),
+        h("li", {}, "Battery tip: Move mode uses GPS constantly. Use it while driving or charging, and switch back to Significant changes afterwards."))
+        : h("ol", { class: "steps" },
+        h("li", {}, "Frequent updates: on the map choose Move mode. It takes a GPS fix every 10 seconds by default."),
+        h("li", {}, "Gentler: stay in Significant mode and lower Preferences → Advanced → Locator interval (e.g. 2 minutes) and Locator displacement (e.g. 100 m)."),
+        h("li", {}, "Keep OwnTracks' battery setting on Unrestricted, or Android will slow it down regardless."))));
 }
 function guideDetails(id, label) {
   const box = h("div", { class: "guide" });

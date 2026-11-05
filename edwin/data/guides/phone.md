@@ -56,6 +56,22 @@ Put the https address in Edwin → this card → **Public URL** → Save. Edwin 
 - Ask on the HUD: *"Call the pizza place on Main Street and ask what time they close tonight."* Edwin looks up the number, shows you the number and his brief to approve, rings them, and the call card shows the live conversation.
 - **Reminder calls:** switch on **Ring my phone for reminders**. If you don't answer, the reminder arrives the normal way.
 
+## Family, partner and staff calling Edwin
+
+Settings → **People & voices** → add the person → open **Access** under their name:
+
+- **Preset:** Partner / spouse, Family, Business partner or Employee. Each ticks a sensible set of areas: everyday questions, reminders and lists, calendar, email, business and finances, where you are, home controls, messages, phone calls, computers and files, web tools. Change any of them.
+- **Their phone numbers:** calls from these are recognised as them.
+- **Their PIN:** proves it's them, even from a number Edwin doesn't know (they say it or key it in).
+- **How a call proves it's them:** their number is enough · PIN · voice recognition · voice, or PIN if voice isn't sure. Voice uses the voiceprint trained in People & voices. Phone audio is thinner than a microphone's, so "voice, or PIN" is the safest voice option.
+- **Your rules for Edwin about them**, in plain words: "Work topics only. Don't discuss pay." Edwin follows them strictly, and won't reveal anything from areas they can't use, even when asked indirectly.
+- **Google accounts** (if you've connected several): e.g. an employee only uses the AP account.
+- **Ring their phone for their reminders.**
+
+Settings, people, plugins and updates are always yours only. You get a notification when someone else talks to Edwin by phone. You can also say "Edwin, make Mike a business partner and give him calendar access" (you approve the change).
+
+Your own calls: **Your phone check** (above your own card) chooses PIN, number, voice, or voice or PIN.
+
 ## Safety, built in
 
 - **Every outgoing call to a business needs your approval,** and the approval card shows the number and exactly what Edwin will say and ask.

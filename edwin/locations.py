@@ -50,6 +50,20 @@ def parse_place(line: str) -> dict | None:
     return {"name": name, "address": (m.group(1) if m else rest).strip(), "radius": r}
 
 
+# How often OwnTracks reports. Edwin sends the chosen level to the app in his reply to its next update
+# (needs "Remote configuration" allowed in OwnTracks); the phone card also shows how to set it by hand.
+LEVELS = {
+    "saver": {"label": "Battery saver", "desc": "About every 500 m or few minutes while moving (1–3% battery a day)",
+              "config": {"monitoring": 1, "locatorDisplacement": 500, "locatorInterval": 900}},
+    "balanced": {"label": "Balanced", "desc": "About every 100 m or 2 minutes while moving (roughly 5–10% a day)",
+                 "config": {"monitoring": 2, "locatorDisplacement": 100, "locatorInterval": 120,
+                            "moveModeLocatorInterval": 60}},
+    "live": {"label": "Live", "desc": "About every 25 m or 30 seconds — like Life360 driving mode (heavy on battery)",
+             "config": {"monitoring": 2, "locatorDisplacement": 25, "locatorInterval": 30,
+                        "moveModeLocatorInterval": 15}},
+}
+
+
 class Locations:
     def __init__(self, edwin: "Edwin"):
         self.edwin = edwin
@@ -213,4 +227,66 @@ class Locations:
         return (f"{device} on {start:%A %d %B}: {len(pts)} location fixes, about {dist} travelled.\n" +
                 ("\n".join(lines) if lines else "No stops of 10 minutes or more."))
 
+    # ── update frequency & on-demand fixes (OwnTracks commands in the webhook reply) ──
+    def _levels(self) -> dict:
+        return self.edwin.db.kv_get("track_levels", {}) or {}
+
+    def level(self, device: str) -> str:
+        """The chosen level ('' = not managed by Edwin: whatever the app is set to). Temporary levels expire."""
+        v = self._levels().get(device)
+        if isinstance(v, str):
+            return v
+        if not v:
+            return ""
+        if v.get("until") and time.time() > v["until"]:
+            self.set_level(device, v.get("prev") or "")
+            return v.get("prev") or ""
+        return v.get("level", "")
+
+    def level_until(self, device: str) -> float:
+        v = self._levels().get(device)
+        return float(v.get("until") or 0) if isinstance(v, dict) else 0.0
+
+    def set_level(self, device: str, level: str, minutes: float | None = None) -> None:
+        if level and level not in LEVELS:
+            raise ValueError(f"level must be one of {', '.join(LEVELS)}")
+        lv = self._levels()
+        cur = lv.get(device)
+        prev = (cur.get("prev") if isinstance(cur, dict) and cur.get("until") else
+                cur.get("level") if isinstance(cur, dict) else cur) or ""
+        if not level:
+            lv.pop(device, None)
+        elif minutes:
+            lv[device] = {"level": level, "prev": prev or "saver", "until": time.time() + minutes * 60}
+        else:
+            lv[device] = {"level": level}
+        self.edwin.db.kv_set("track_levels", lv)
+        sent = self.edwin.db.kv_get("track_levels_sent", {}) or {}
+        sent.pop(device, None)                 # send it at the next check-in
+        self.edwin.db.kv_set("track_levels_sent", sent)
+
+    def request_fix(self, device: str) -> None:
+        req = self.edwin.db.kv_get("loc_requests", {}) or {}
+        req[device] = time.time()
+        self.edwin.db.kv_set("loc_requests", req)
+
+    def commands_for(self, device: str) -> list[dict]:
+        """OwnTracks cmd messages to return in the webhook reply."""
+        out = []
+        db = self.edwin.db
+        lvl = self.level(device)
+        sent = db.kv_get("track_levels_sent", {}) or {}
+        # resend after 12 h in case the app ignored it (remote configuration off) and the user later turned it on
+        if lvl and (sent.get(device, {}).get("level") != lvl or time.time() - sent.get(device, {}).get("ts", 0) > 43200):
+            out.append({"_type": "cmd", "action": "setConfiguration",
+                        "configuration": {"_type": "configuration", **LEVELS[lvl]["config"]}})
+            sent[device] = {"level": lvl, "ts": time.time()}
+            db.kv_set("track_levels_sent", sent)
+        req = db.kv_get("loc_requests", {}) or {}
+        if device in req:
+            if time.time() - req[device] < 3600:
+                out.append({"_type": "cmd", "action": "reportLocation"})
+            req.pop(device)
+            db.kv_set("loc_requests", req)
+        return out
 

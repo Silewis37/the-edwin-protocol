@@ -295,7 +295,7 @@ The Shortcuts / MacroDroid steps above tell Edwin when you arrive at or leave ho
 3. Location permission **Always** (iPhone) / **All the time** plus **Battery: Unrestricted** (Android). Choose **Significant changes** mode for low battery use.
 4. Add places in **Settings → Presence → Named places** (`Work = 400 Fayetteville St, Raleigh NC, 150`), or say "Edwin, save this spot as the gym".
 
-The phone card shows the full steps for its type. There's nothing to switch on: tracking starts with the first location. History is kept 30 days by default (Settings → Presence). Only track phones whose owners have agreed to it; each person sets up OwnTracks on their own phone. Full guide: `edwin/data/guides/location.md`.
+For more frequent updates, set **How often it updates** on the phone's card (Battery saver, Balanced, Live, or Live for an hour). The phone card shows the full steps for its type. There's nothing to switch on: tracking starts with the first location. History is kept 30 days by default (Settings → Presence). Only track phones whose owners have agreed to it; each person sets up OwnTracks on their own phone. Full guide: `edwin/data/guides/location.md`.
 
 ### 8.4 Wi-Fi presence
 
@@ -475,7 +475,7 @@ Edwin gets his own phone number (SignalWire, the cheapest, or Twilio). Then:
 - **He rings your phone:** reminders (*Ring my phone for reminders*), or "call me in ten minutes". Answer and talk to him normally; a missed call falls back to the usual alert.
 - **You call him:** from your mobile you reach the full Edwin by voice. Approvals are asked and answered on the call ("Shall I send it?" "Yes"). Anyone else gets a polite message-taker, and you get the message.
 
-Setup takes about 15 minutes: a SignalWire or Twilio number, an https Public URL for Edwin (Tailscale Funnel or Cloudflare Tunnel, both free), and pasting one address into your number's settings. Follow **Settings → Integrations → Phone calls → Full setup guide**.
+**Family, partner and staff** can call Edwin too: People & voices → their **Access** (preset, numbers, PIN or voice check, what they can use, and your rules for them). Setup takes about 15 minutes: a SignalWire or Twilio number, an https Public URL for Edwin (Tailscale Funnel or Cloudflare Tunnel, both free), and pasting one address into your number's settings. Follow **Settings → Integrations → Phone calls → Full setup guide**.
 
 ### Phone push alerts with ntfy (free, no account)
 1. Install **ntfy** (App Store / Play Store).

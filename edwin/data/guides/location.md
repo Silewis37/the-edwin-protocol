@@ -73,6 +73,22 @@ If you have a domain on Cloudflare: Zero Trust → Networks → Tunnels → crea
 5. On the map, choose **Significant** monitoring mode.
 6. Tap **publish** (↑).
 
+## More frequent updates
+
+Each phone's card → **How often it updates**:
+
+| Level | Roughly | Battery |
+|---|---|---|
+| Battery saver | every 500 m or few minutes while moving | 1–3% a day |
+| Balanced | every 100 m or 2 minutes | about 5–10% a day |
+| Live | every 25 m or 30 seconds | heavy: use while driving or charging |
+
+Choose **until I change it** or a time limit ("Live for 1 hour" for a drive, then back). You can also say "Edwin, track my phone live for the next hour".
+
+Edwin sends the setting to OwnTracks in his reply the next time the phone checks in. Allow that once in the app: **cmd** and **Remote configuration** (iPhone: OwnTracks → (i) → Settings, Expert mode; Android: Preferences → Advanced). If you'd rather not, set it by hand. iPhone: Move mode, and optionally *locatorInterval* / *locatorDisplacement* in the iPhone Settings app → OwnTracks. Android: Move mode, or a lower Locator interval.
+
+When you ask "Where's my phone?" and the last fix is more than 10 minutes old, Edwin also asks the phone for a fresh one. It arrives the next time the phone checks in, because a phone can't be woken from outside. **Ask for a fresh location** on the card does the same.
+
 ## 4. Places
 
 Named places give you arrive/leave alerts and nicer answers ("at Work" instead of a street address). Add them in **Settings → Presence → Named places**, one per line:

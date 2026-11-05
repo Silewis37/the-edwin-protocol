@@ -125,7 +125,7 @@ CATALOG: list[Integration] = [
                         F("phone_auth_token", "API token (SignalWire) / Auth Token (Twilio)", "secret"),
                         F("phone_number", "Edwin's phone number", "text", "e.g. +19195550100"),
                         F("owner_phone", "Your mobile number", "text", "Reminder calls go here; calls from it reach the full Edwin"),
-                        F("phone_allowed_callers", "Other numbers allowed to talk to the full Edwin", "list"),
+                        F("phone_allowed_callers", "Your other numbers (they count as you)", "list", "Family, partner and staff: add their numbers in People & voices → Access instead"),
                         F("phone_pin", "PIN when you call in (optional)", "secret", "Protects against caller-ID spoofing"),
                         F("phone_reminder_calls", "Ring my phone for reminders", "bool", "Missed calls fall back to the normal alert"),
                         F("phone_owner_fast", "Use the fast model on my calls (cheaper, quicker)", "bool"),

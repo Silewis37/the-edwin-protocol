@@ -114,6 +114,27 @@ async def main():
         assert (await lc.get("/api/locations", headers={"Host": "edwin.tail1234.ts.net"})).status_code == 401
         assert (await lc.get(f"/api/presence/{key}", headers={"X-Forwarded-For": "8.8.8.8"})).status_code == 200
 
+    # update frequency: nothing sent until a level is chosen; then setConfiguration once; fresh-fix requests
+    L, dev = e.locations, d["name"]
+    assert L.commands_for(dev) == []
+    L.set_level(dev, "live", minutes=60)
+    cmds = L.commands_for(dev)
+    assert cmds[0]["action"] == "setConfiguration" and cmds[0]["configuration"]["monitoring"] == 2 \
+        and cmds[0]["configuration"]["locatorInterval"] == 30, cmds
+    assert L.commands_for(dev) == []                       # not repeated every check-in
+    L.request_fix(dev)
+    assert L.commands_for(dev) == [{"_type": "cmd", "action": "reportLocation"}] and L.commands_for(dev) == []
+    # temporary level expires back to the previous one (saver)
+    lv = e.db.kv_get("track_levels"); lv[dev]["until"] = time.time() - 1; e.db.kv_set("track_levels", lv)
+    assert L.level(dev) == "saver" and L.commands_for(dev)[0]["configuration"]["monitoring"] == 1
+    L.set_level(dev, "")
+    assert L.level(dev) == "" and L.commands_for(dev) == []
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app), base_url="http://t") as cl:
+        L.set_level(dev, "balanced")
+        r = await cl.post(f"/api/presence/{key}", json={"_type": "location", "lat": PARIS[0], "lon": PARIS[1], "tst": int(time.time())})
+        assert r.json()[0]["configuration"]["locatorDisplacement"] == 100, r.json()
+        L.set_level(dev, "")
+
     # geocoding is cached per ~100 m cell
     n = len(geocalls)
     await e.locations.address(*PARIS)

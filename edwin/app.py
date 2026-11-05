@@ -52,6 +52,8 @@ class Edwin:
                                       headers={"User-Agent": f"Edwin/{__version__} (personal assistant)"})
         self.sessions = Sessions(self.db)
         self.people = People(self)
+        from .access import Access
+        self.access = Access(self)
         self.oauth = OAuth(self)
         self.alerts = Alerts(self)
         self.scheduler = Scheduler(self)
@@ -332,7 +334,9 @@ class Edwin:
             extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
         if session_id.startswith("tmp-"):
             extra.append("TEMPORARY CHAT: don't save memories from this conversation and don't reference it later.")
-        gaccts = self.oauth.accounts("google") if person.role != "guest" else []
+        gaccts = self.oauth.accounts("google") if self.access.can_see(person, "email") or \
+            self.access.can_see(person, "calendar") or self.access.can_see(person, "business") else []
+        gaccts = [a for a in gaccts if self.access.google_ok(person, a["label"])]
         if len(gaccts) > 1:
             extra.append("# Google accounts (pass account=<nickname> to Gmail/Calendar tools; searches cover all)\n" +
                          "\n".join(f"- {a['label']}" + (f" <{a['email']}>" if a.get("email") else "") +
@@ -347,12 +351,16 @@ class Edwin:
         if person.role == "guest":
             extra.append("The speaker is a guest: be polite and helpful with general questions; do not reveal "
                          "private information (calendar, email, finances, memories, presence, people).")
-        presence = self.presence.summary() if person.role != "guest" else []
-        trackers = latest_metrics(self.db)[:12] if person.role != "guest" else []
-        jobs = self.scheduler.upcoming(6) if person.role != "guest" else []
+        rules = self.access.context(person)
+        if rules:
+            extra.append(rules)
+        presence = self.presence.summary() if self.access.can_see(person, "location") else []
+        trackers = latest_metrics(self.db)[:12] if self.access.can_see(person, "reminders") else []
+        jobs = self.scheduler.upcoming(6) if self.access.can_see(person, "reminders") else []
         return prompts.build_dynamic_context(
             settings=self.settings, now=self.now(), person=person,
-            people=self.people.list() if person.role != "guest" else [],
+            people=self.people.list() if person.role == "owner" or (person.role != "guest" and
+                                                                     self.access.profile(person.id) is None) else [],
             memories=list(reversed(mem)), protocols=protocols.list_protocols(self.db), trackers=trackers,
             presence=presence, jobs=jobs, session_summary=self.sessions.summary(session_id), extra="\n".join(extra))
 

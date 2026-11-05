@@ -95,6 +95,10 @@ def tools(edwin) -> list[Tool]:
             parts.append(f"Moving at about {v:.0f} {'mph' if s.units == 'imperial' else 'km/h'}.")
         if st.get("batt") is not None:
             parts.append(f"Battery {st['batt']:.0f}%{' (charging)' if st.get('charging') else ''}.")
+        if age_min > 10:
+            L.request_fix(d["name"])
+            parts.append("That's not very fresh, so I've asked the phone for a new fix — it arrives the next time it "
+                         "checks in.")
         parts.append(f"Map: https://www.openstreetmap.org/?mlat={st['lat']:.5f}&mlon={st['lon']:.5f}#map=16/"
                      f"{st['lat']:.5f}/{st['lon']:.5f}")
         return " ".join(parts)
@@ -143,6 +147,25 @@ def tools(edwin) -> list[Tool]:
         return f"Saved place {name} ({pl[0]['lat']:.5f}, {pl[0]['lon']:.5f}, radius {int(pl[0]['radius'])} m). " \
                "I'll note arrivals and departures."
 
+    async def tracking(a, ctx):
+        from ..locations import LEVELS
+        d, err = pick(a.get("device", ""))
+        if err:
+            return err
+        lvl = a["level"]
+        if lvl == "default":
+            lvl = ""
+        try:
+            edwin.locations.set_level(d["name"], lvl, a.get("minutes"))
+        except ValueError as ex:
+            return ToolResult(str(ex), is_error=True)
+        if lvl == "live":
+            edwin.locations.request_fix(d["name"])
+        what = LEVELS[lvl]["label"] if lvl else "the app's own setting"
+        for_ = f" for {int(a['minutes'])} minutes" if a.get("minutes") else ""
+        return (f"{d['name']} set to {what}{for_}. The phone picks it up the next time it checks in (OwnTracks needs "
+                "'Remote configuration' allowed; otherwise change the mode in the app).")
+
     actions = ("greet | protocol:<name> | notify | say:<text> | lock | none")
     return [
         Tool("presence_status", "Where the registered phones/devices are: zone (desk/room/home/nearby/away) and distance.",
@@ -174,6 +197,11 @@ def tools(edwin) -> list[Tool]:
              schema({"name": {"type": "string"}, "where": {"type": "string"}, "here": {"type": "boolean"},
                      "device": {"type": "string"}, "radius_m": {"type": "number"}, "remove": {"type": "boolean"}},
                     ["name"]), places_set, min_role="owner", group="core"),
+        Tool("location_tracking", "Change how often a tracked phone reports its location: saver (battery-friendly), "
+             "balanced, live (every ~30 s, heavy on battery) or default (the app's own setting). minutes = only for a "
+             "while (e.g. live for 60 minutes during a trip), then back.",
+             schema({"device": {"type": "string"}, "level": {"type": "string", "enum": ["saver", "balanced", "live", "default"]},
+                     "minutes": {"type": "number"}}, ["level"]), tracking, min_role="owner", group="core"),
         Tool("bluetooth_discover", "Scan for nearby Bluetooth devices (to find the user's phone).",
              schema({"seconds": {"type": "number"}}), discover, min_role="owner", group="core"),
         Tool("bluetooth_calibrate", "Calibrate Bluetooth distance: the user holds their phone 3 ft (1 m) from the "

@@ -156,7 +156,7 @@ def twilio_signature_ok(auth_token: str, url: str, params: dict, signature: str)
 @dataclass
 class Call:
     id: str
-    kind: str                     # owner | task | guest
+    kind: str                     # owner | person | task | guest
     number: str                   # the other party
     name: str = ""
     direction: str = "outbound"
@@ -171,7 +171,10 @@ class Call:
     outcome: str = ""
     needs_decision: bool = False
     ended: bool = False
-    verified: bool = False        # owner passed the PIN (or no PIN needed)
+    verified: bool = False        # caller proved who they are (PIN / voice / caller ID), or no check needed
+    person_id: int | None = None  # who's on the line (owner or a person with an access profile)
+    verify: str = ""              # caller_id | pin | voice | voice_or_pin
+    voice_tries: int = 0
     awaiting_confirm: str = ""    # pending approval id answered by voice
     ws: Any = None
     stream_sid: str = ""
@@ -298,9 +301,14 @@ class CallLine:
 
     async def on_utterance(self, x8: np.ndarray) -> None:
         e, c = self.e, self.call
+        x16 = _resample(x8, 8000, 16000)
+        if c.kind in ("owner", "person") and not c.verified and c.verify in ("voice", "voice_or_pin"):
+            if self.busy and not self.busy.done():
+                return
+            self.busy = asyncio.create_task(self.voice_check(x16))
+            return
         if not e.stt.available:
             return
-        x16 = _resample(x8, 8000, 16000)
         try:
             text = (await asyncio.to_thread(e.stt.transcribe, x16, [e.settings.assistant_name])).strip()
         except Exception as ex:
@@ -327,8 +335,10 @@ class CallLine:
     async def respond(self, text: str) -> None:
         c = self.call
         try:
-            if c.kind == "owner":
+            if c.kind in ("owner", "person"):
                 await self._respond_owner(text)
+            elif c.kind == "guest" and await self._try_pin_login(text):
+                return
             else:
                 await self._respond_brief(text)
         except asyncio.CancelledError:
@@ -338,13 +348,36 @@ class CallLine:
             await self.say("Apologies, I've lost my train of thought. Could you say that again?")
             log.warning("phone respond error: %s", ex)
 
+    def _person(self):
+        e, c = self.e, self.call
+        if c.kind == "owner" or c.person_id is None:
+            return e.people.owner()
+        row = e.people.get(c.person_id)
+        return e.people.as_person(row) if row else e.people.owner()
+
+    def _pin_matches(self, text: str) -> bool:
+        """The PIN for whoever this call is meant to be (the owner's from settings, a person's from their profile)."""
+        e, c, s = self.e, self.call, self.e.settings
+        d = re.sub(r"\D", "", text)
+        if c.kind == "owner":
+            return bool(s.phone_pin) and d.endswith(re.sub(r"\D", "", s.phone_pin))
+        hit = e.access.person_for_pin(d)
+        return bool(hit and hit["id"] == c.person_id)
+
+    async def _welcome(self) -> None:
+        p = self._person()
+        await self.say(f"Thank you, {p.honorific or (p.name.split()[0] if p.role != 'owner' else 'sir')}. "
+                       "How can I help?")
+
     async def _respond_owner(self, text: str) -> None:
         e, c, s = self.e, self.call, self.e.settings
         if not c.verified:
-            pin = re.sub(r"\D", "", text)
-            if s.phone_pin and pin.endswith(re.sub(r"\D", "", s.phone_pin)):
+            if c.verify in ("pin", "voice_or_pin", "") and self._pin_matches(text):
                 c.verified = True
-                await self.say("Thank you, sir. How can I help?")
+                await self._welcome()
+            elif c.verify == "voice":
+                await self.say("I couldn't confirm your voice, so I can't help on this call. Goodbye.")
+                await self.phone.finish(c, outcome="not verified")
             else:
                 await self.say("I'm sorry, that's not right. Please say your PIN, or key it in.")
             return
@@ -353,13 +386,57 @@ class CallLine:
 
         async def on_text(delta: str) -> None:
             await sp.feed(delta)
-        person = e.people.owner()
+        person = self._person()
         await e.agent.respond(c.session, text, person, source="phone", on_text=on_text)
         await sp.flush()
         try:
             await sp._worker
         except asyncio.CancelledError:
             pass
+
+    async def _try_pin_login(self, text: str) -> bool:
+        """Someone calling from an unknown number gives a PIN: they become that person (or the owner)."""
+        e, c, s = self.e, self.call, self.e.settings
+        d = re.sub(r"\D", "", text)
+        if len(d) < 4:
+            return False
+        if s.phone_pin and d.endswith(re.sub(r"\D", "", s.phone_pin)):
+            c.kind, c.person_id, c.name, c.verified = "owner", None, e.people.owner().name, True
+        else:
+            hit = e.access.person_for_pin(d)
+            if not hit:
+                return False
+            c.kind, c.person_id, c.name, c.verified = "person", hit["id"], hit["name"], True
+        c.history = []
+        self.phone.update(c)
+        e.db.log("phone_login", {"call": c.id, "number": c.number, "as": c.name})
+        await self._welcome()
+        return True
+
+    async def voice_check(self, x16: np.ndarray) -> None:
+        """Verify the caller by voiceprint (People & voices). Phone audio is lower quality than a microphone, so the
+        bar is set by phone_voice_threshold; 'voice_or_pin' falls back to the PIN."""
+        e, c = self.e, self.call
+        pid = c.person_id if c.kind == "person" else e.people.owner().id
+        score = await asyncio.to_thread(e.people.voice_score, pid, x16) if pid else None
+        c.voice_tries += 1
+        if score is not None and score >= float(e.settings.phone_voice_threshold or 0.45):
+            c.verified = True
+            e.db.log("phone_voice", {"call": c.id, "as": c.name, "score": round(score, 3)})
+            await self._welcome()
+            return
+        if score is None and c.voice_tries == 1:
+            await self.say("I didn't catch enough of that. Please say a full sentence, for example: "
+                           "this is me, calling for my assistant.")
+            return
+        if c.verify == "voice_or_pin":
+            await self.say("I'm not sure it's you from your voice alone. Please say your PIN, or key it in.")
+            c.verify = "pin"
+        elif c.voice_tries >= 2:
+            await self.say("I'm sorry, I couldn't recognise your voice, so I can't help on this call. Goodbye.")
+            await self.phone.finish(c, outcome="not verified")
+        else:
+            await self.say("I didn't quite recognise you. Please say another sentence.")
 
     async def _respond_brief(self, text: str) -> None:
         """Task and guest calls: a short, fast, tool-light conversation."""
@@ -440,8 +517,8 @@ class Phone:
         cid = uuid.uuid4().hex[:10]
         c = Call(id=cid, kind=kind, number=to, name=name, task=task, opener=opener, session=f"call-{cid}",
                  verified=(kind != "owner" or not self.s.phone_pin))
-        if kind == "owner":
-            c.verified = True                         # Edwin rang your number himself
+        if kind in ("owner", "person"):
+            c.verified = True                         # Edwin rang their number himself
         self.calls[cid] = c
         self.recent.append(time.time())
         self.update(c)
@@ -460,13 +537,36 @@ class Phone:
         return await self.place("owner", self.s.owner_phone, name=self.edwin.people.owner().name, opener=opener,
                                 task=reason)
 
+    async def call_person(self, person_id: int, opener: str, reason: str = "") -> Call:
+        """Ring a family member / partner / colleague who has a phone number in their access profile."""
+        row = self.edwin.people.get(person_id)
+        prof = self.edwin.access.profile(person_id) or {}
+        phones = prof.get("phones") or []
+        if not row or not phones:
+            raise RuntimeError("They don't have a phone number in People & voices → Access.")
+        c = await self.place("person", phones[0], name=row["name"], opener=opener, task=reason)
+        c.person_id, c.verified = person_id, True
+        return c
+
     def incoming(self, frm: str, call_sid: str) -> Call:
         num = normalize_number(frm)
-        kind = "owner" if num in self.owner_numbers() else "guest"
         cid = uuid.uuid4().hex[:10]
-        c = Call(id=cid, kind=kind, number=num or frm, direction="inbound", sid=call_sid, session=f"call-{cid}",
-                 name=self.edwin.people.owner().name if kind == "owner" else "", state="ringing",
-                 verified=(kind != "owner" or not self.s.phone_pin))
+        c = Call(id=cid, kind="guest", number=num or frm, direction="inbound", sid=call_sid, session=f"call-{cid}",
+                 state="ringing", verified=True)
+        if num in self.owner_numbers():
+            c.kind, c.name = "owner", self.edwin.people.owner().name
+            c.verify = self.s.owner_phone_verify or ("pin" if self.s.phone_pin else "caller_id")
+            if c.verify in ("pin", "voice_or_pin") and not self.s.phone_pin:
+                c.verify = "caller_id" if c.verify == "pin" else "voice"
+            c.verified = c.verify == "caller_id"
+        else:
+            hit = self.edwin.access.person_for_number(num)
+            if hit and hit["profile"].get("phone_access", True):
+                c.kind, c.person_id, c.name = "person", hit["id"], hit["name"]
+                c.verify = hit["profile"].get("verify") or "pin"
+                if c.verify in ("pin", "voice_or_pin") and not hit["profile"].get("pin_hash"):
+                    c.verify = "caller_id" if c.verify == "pin" else "voice"
+                c.verified = c.verify == "caller_id"
         self.calls[cid] = c
         self.update(c)
         return c
@@ -525,7 +625,9 @@ class Phone:
                     d = (msg.get("dtmf") or {}).get("digit", "")
                     line.call.__dict__.setdefault("digits", "")
                     line.call.digits += d   # type: ignore[attr-defined]
-                    if d == "#" or (self.s.phone_pin and line.call.digits.endswith(re.sub(r"\D", "", self.s.phone_pin))):
+                    if d == "#" or (self.s.phone_pin and line.call.digits.endswith(re.sub(r"\D", "", self.s.phone_pin))) \
+                            or (not line.call.verified or line.call.kind == "guest") and len(line.call.digits) >= 4 \
+                            and line.call.kind != "task" and self.edwin.access.person_for_pin(line.call.digits):
                         asyncio.create_task(line.respond(line.call.digits.rstrip("#")))
                         line.call.digits = ""   # type: ignore[attr-defined]
                 elif ev == "stop":
@@ -545,9 +647,17 @@ class Phone:
         await asyncio.sleep(0.6)
         owner = self.edwin.people.owner()
         h = owner.honorific or s.honorific
-        if c.kind == "owner":
+        if c.kind in ("owner", "person"):
+            first = (c.name or "").split()[0] if c.kind == "person" else h
             if c.direction == "inbound" and not c.verified:
-                await line.say(f"{s.assistant_name} here. Please say or key in your PIN.")
+                if c.verify in ("voice", "voice_or_pin"):
+                    await line.say(f"{s.assistant_name} here. To confirm it's you, please say a sentence or two, "
+                                   "for example what you'd like help with.")
+                else:
+                    await line.say(f"{s.assistant_name} here. Please say or key in your PIN.")
+            elif c.kind == "person" and not c.opener:
+                from .prompts import greeting_for
+                await line.say(f"{greeting_for(self.edwin.now().hour)}, {first}. What can I do for you?")
             elif c.opener:
                 await line.say(c.opener)
             else:
@@ -584,7 +694,8 @@ class Phone:
             return common + (f"Someone has called {owner.name}'s number. Say you're {owner.name}'s AI assistant, that "
                              f"{owner.name} can't take the call, and offer to take a message. Get their name, reason and "
                              "a good callback number, read the number back, then thank them and call end_call with a "
-                             "summary. Don't share any information about the owner.")
+                             "summary. Don't share any information about the owner. If they say they're family, staff "
+                             "or someone who normally talks to you, ask them to say or key in their PIN.")
         return common + (
             f"You are calling {c.name or 'a business'} on behalf of {owner.name}. Begin by saying you're {owner.name}'s "
             "AI assistant. Your brief:\n" + c.task + "\n\nRules: stay within the brief. Never agree to pay, give card "
@@ -651,7 +762,7 @@ class Phone:
             c.state = "ended"
         convo = "\n".join(f"{w}: {t}" for w, t in c.transcript)
         summary = summary or c.summary
-        if not summary and c.kind != "owner" and convo:
+        if not summary and c.kind != "owner" and c.outcome != "not verified" and convo:
             try:
                 summary = await self.edwin.agent.quick(
                     "Summarise this phone call for the owner in one or two sentences: what was agreed or learned, and "
@@ -675,6 +786,8 @@ class Phone:
             await e.inbox_add(title, body + ("\n\nTranscript:\n" + "\n".join(f"{w}: {t}" for w, t in c.transcript[-30:])
                                              if self.s.phone_keep_transcripts else ""), "main")
             await e.notify(title, body, priority="high" if c.needs_decision else "normal", speak=True)
+        elif c.kind == "person" and c.answered and c.direction == "inbound":
+            await e.notify(f"{c.name} called Edwin", c.summary or "Short call.", priority="normal")
         elif c.kind == "guest":
             await e.notify(f"Message from {c.number}", c.summary or "They hung up without leaving a message.",
                            priority="high", speak=True)
@@ -700,7 +813,8 @@ class Phone:
         c = self.by_session(session_id)
         if not c:
             return ""
-        return (f"# You are on a PHONE CALL with {c.name or 'the owner'} ({c.direction}). Reply in 1–3 short spoken "
+        who = c.name or "the owner"
+        return (f"# You are on a PHONE CALL with {who} ({c.direction}). Reply in 1–3 short spoken "
                 "sentences: no markdown, lists, tables, emoji or URLs. Put anything long after a '---' line (it's saved "
                 "to the HUD, not read out). When they say goodbye, say goodbye and call phone_hangup."
                 + (f" This call is about: {c.task}" if c.task else ""))

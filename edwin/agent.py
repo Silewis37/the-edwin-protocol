@@ -412,12 +412,35 @@ class Agent:
     async def _run_tools(self, uses: list[dict], ctx: ToolContext, turn_id: str) -> list[dict]:
         return list(await asyncio.gather(*(self._run_one(u, ctx, turn_id) for u in uses)))
 
+    def _google_scope(self, args: dict, person) -> str:
+        """Keep someone limited to certain Google accounts inside them. Fills account= when they didn't name one."""
+        if person.role == "owner":
+            return ""
+        prof = self.edwin.access.profile(person.id) or {}
+        allowed = prof.get("google") or []
+        if not allowed:
+            return ""
+        want = (args.get("account") or "").strip()
+        if not want or want.lower() in ("all", "every", "everything", "all accounts"):
+            args["account"] = allowed[0]
+            return ""
+        try:
+            label = self.edwin.oauth.resolve("google", want)["label"]
+        except Exception:
+            label = want
+        if not any(label.lower() == a.lower() or want.lower() == a.lower() for a in allowed):
+            return (f"{person.name} may only use these Google accounts: {', '.join(allowed)}. "
+                    "Politely explain that the owner can change this.")
+        return ""
+
     async def _run_one(self, use: dict, ctx: ToolContext, turn_id: str) -> dict:
         e = self.edwin
         name, args, tid = use["name"], use.get("input") or {}, use["id"]
         tool = e.tools.get(name)
         started = time.time()
-        await e.hub.emit({"type": "tool_running", "turn": turn_id, "id": tid, "name": name, "input": args},
+        shown = {k: ("••••" if k in ("pin", "password", "token") else v) for k, v in args.items()} \
+            if isinstance(args, dict) else args
+        await e.hub.emit({"type": "tool_running", "turn": turn_id, "id": tid, "name": name, "input": shown},
                          session_id=ctx.session_id)
         if tool is None:
             res = ToolResult(f"Unknown tool {name}.", is_error=True)
@@ -432,6 +455,8 @@ class Agent:
             if not approved:
                 res = ToolResult("The user declined this action (or didn't answer). Do not retry it; ask how "
                                  "they'd like to proceed.", is_error=True)
+            elif tool.group == "google" and (gerr := self._google_scope(args, ctx.person)):
+                res = ToolResult(gerr, is_error=True)
             else:
                 try:
                     res = await asyncio.wait_for(call_handler(tool, args, ctx), TOOL_TIMEOUT)

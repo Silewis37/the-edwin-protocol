@@ -61,6 +61,8 @@ class Settings:
     phone_pin: str = ""                       # optional PIN asked when you call in (protects against caller-ID spoofing)
     phone_reminder_calls: bool = False        # ring your phone for reminders (missed → normal alert)
     phone_model: str = ""                     # model for calls to businesses / messages (blank = fast model)
+    owner_phone_verify: str = ""              # how YOUR calls are checked: caller_id | pin | voice | voice_or_pin ("" = PIN if set)
+    phone_voice_threshold: float = 0.45       # voice match needed on a phone line (lower than the mic's: phone audio is thin)
     phone_owner_fast: bool = True             # use the fast model when you talk to Edwin by phone (cheaper, quicker)
     phone_max_minutes: int = 10
     phone_calls_per_hour: int = 6
