@@ -209,6 +209,9 @@ async def handle_command(vpn: VPNController, cmd: dict) -> dict:
     if kind.startswith("vpn."):
         a = cmd.get("args") or {}
         return await vpn.act(kind[4:], a.get("profile", ""), float(a.get("minutes") or 0))
+    if kind.startswith("auth."):
+        from .autotype import handle as auth_handle
+        return await auth_handle(kind[5:], cmd.get("args") or {})
     if kind == "ping":
         return {"ok": True, "system": SYSTEM}
     return {"ok": False, "error": f"unsupported action {kind}"}

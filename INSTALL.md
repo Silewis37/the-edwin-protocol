@@ -455,6 +455,10 @@ Try first with **Environment: sandbox** and Development keys if you want to see 
 
 ## 12. Talk to Edwin from anywhere
 
+### Contacts and passwords
+- **Contacts:** each person has their own list (Settings → Contacts, or by voice). Edwin shows and uses only the list of whoever he recognises, and none for unknown voices.
+- **Passwords:** Settings → Passwords. Set a vault PIN, enroll your face (webcam or photos), import from Chrome or Edge, and pick how each computer confirms it's you (Windows Hello on the laptop, webcam face check on the desktop). Then click a sign-in box and say "Edwin, log me in to Netflix". Edwin's AI never sees the passwords. Full guide: `edwin/data/guides/passwords.md`.
+
 ### Edwin as an app on your iPhone or Android (free)
 1. Give Edwin an https **Public URL** (Tailscale Funnel; see 8.3b) so the phone reaches him anywhere and allows the microphone.
 2. On the computer: **Settings → General → Use Edwin on your phone**. Scan the QR code with the phone's camera.

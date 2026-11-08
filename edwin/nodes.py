@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from typing import TYPE_CHECKING
 
@@ -65,9 +66,24 @@ class NodeManager:
         return None
 
     # ── remote registration (called by the websocket handler) ─────
+    async def probe_auth(self, name: str) -> dict:
+        """What a computer can do for the vault: Windows Hello? typing? Remembered per computer."""
+        r = await self.command(name, "auth.caps", {}, timeout=40)
+        caps = self.edwin.db.kv_get("auth_caps", {}) or {}
+        if r.get("ok"):
+            caps[name] = {"hello": bool(r.get("hello")), "hello_state": r.get("state", ""), "why": r.get("why", ""),
+                          "can_type": bool(r.get("can_type")), "platform": r.get("platform", ""), "checked": time.time()}
+            self.edwin.db.kv_set("auth_caps", caps)
+        return caps.get(name, {})
+
     def register(self, client_id: str, hello: dict) -> None:
         self.remote[hello.get("name") or client_id] = {"client_id": client_id, "system": hello.get("system"),
                                                        "vpn": hello.get("vpn", [])}
+        try:
+            asyncio.get_running_loop().call_later(3, lambda n=hello.get("name") or client_id:
+                                                  asyncio.ensure_future(self.probe_auth(n)))
+        except RuntimeError:
+            pass
         self.edwin.hub.broadcast_nowait({"type": "nodes"})
 
     def unregister(self, client_id: str) -> None:

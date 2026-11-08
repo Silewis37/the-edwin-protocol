@@ -596,3 +596,28 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .msg .who .engine.claude { color: var(--ice); border-color: var(--line-hi); }
 .sys.clickable { cursor: pointer; }
 .sys.clickable:hover { background: var(--glass); }
+
+/* contacts panel */
+.contacts-q { width: 100%; margin: 2px 0 8px; font-size: 12.5px; padding: 5px 8px; }
+.contacts-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; display: grid; gap: 4px; }
+.ct { border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 8px; cursor: pointer; font-size: 12.5px; }
+.ct:hover { background: var(--glass); }
+.ct-top { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.ct-more { display: grid; gap: 3px; margin-top: 6px; font-size: 12px; }
+.ct-more a { color: var(--ice); text-decoration: none; }
+/* settings: contacts & passwords */
+.ct-table { display: grid; gap: 6px; margin-top: 12px; }
+.ct-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; border: 1px solid var(--line); border-radius: var(--r-s); padding: 8px 12px; }
+.ct-form, .vault-box { border: 1px solid var(--line-hi); border-radius: var(--r-m); padding: 12px 14px; margin: 12px 0; background: rgba(0, 0, 0, .2); }
+.ct-form h3, .vault-box h3 { margin-top: 0; }
+.pw { font-size: 12px; color: var(--haze); }
+/* verification pop-up */
+.verify-ov { position: fixed; inset: 0; z-index: 90; background: rgba(2, 6, 11, .72); display: grid; place-items: center; padding: 16px; }
+.verify-card { width: min(420px, 100%); background: var(--void-2); border: 1px solid var(--line-hi); border-radius: var(--r-m); padding: 18px; box-shadow: 0 0 40px rgba(143, 227, 255, .15); }
+.verify-card h3 { margin: 0 0 6px; color: var(--arc); }
+.verify-cam { position: relative; margin: 10px 0; border-radius: var(--r-m); overflow: hidden; background: #000; aspect-ratio: 4 / 3; }
+.verify-cam.inline { max-width: 360px; }
+.verify-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.verify-ring { position: absolute; inset: 12% 22%; border: 2px solid var(--ice); border-radius: 50%; box-shadow: 0 0 18px var(--ice); pointer-events: none; }
+.verify-status { color: var(--ice); font-size: 13px; min-height: 1.2em; }
+.verify-pin { width: 100%; font-size: 20px; letter-spacing: .3em; text-align: center; }

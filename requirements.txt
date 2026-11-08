@@ -7,6 +7,7 @@ pydantic>=2.6
 python-multipart>=0.0.9
 numpy>=1.26
 psutil>=5.9
+cryptography>=42      # password vault encryption (AES-256-GCM)
 
 # ── Voice (recommended) ─────────────────────────────────────────────
 edge-tts>=6.1           # natural neural voices (free, needs internet)
@@ -25,6 +26,9 @@ mcp>=1.0                # plug in MCP servers (Gmail, calendar, GitHub ...)
 
 # ── Discord bot (optional) ──────────────────────────────────────────
 discord.py>=2.4
+
+# ── Face check for the password vault (webcam) ───────────────────────
+opencv-python-headless>=4.8
 
 # ── Tray icon (hidden icons area / menu bar) ────────────────────────
 pystray>=0.19

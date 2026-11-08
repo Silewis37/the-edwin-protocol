@@ -17,6 +17,7 @@ class Client:
     voice_out: bool = True          # wants spoken audio
     kind: str = "hud"               # hud | cli | sensor
     speaker: str = ""               # last identified speaker on this client
+    computer: str = ""              # which Edwin computer this HUD is open on (for typing logins, Windows Hello)
     connected: float = field(default_factory=time.time)
 
 

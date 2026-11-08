@@ -54,6 +54,12 @@ class Edwin:
         self.people = People(self)
         from .access import Access
         self.access = Access(self)
+        from .contacts import Contacts
+        self.contacts = Contacts(self)
+        from .faceid import FaceID
+        self.faceid = FaceID(self)
+        from .vault import Vault
+        self.vault = Vault(self)
         self.oauth = OAuth(self)
         self.alerts = Alerts(self)
         self.scheduler = Scheduler(self)
@@ -90,6 +96,7 @@ class Edwin:
         self.telegram.start()
         self.discord.start()
         self.tunnel.start()
+        asyncio.get_running_loop().call_later(4, lambda: asyncio.ensure_future(self.nodes.probe_auth(self.nodes.local_name)))
         asyncio.create_task(self.mcp.start())
         if self.settings.stt_provider == "whisper":
             asyncio.create_task(asyncio.to_thread(self.stt.warm))

@@ -3,13 +3,14 @@ import { $, $$, h, api, toast, copyText, timeAgo } from "./ui.js";
 import { md, esc } from "./md.js";
 import { listDevices, INTERFACE_RE } from "./audio.js";
 import { showUpdating } from "./updating.js";
+import { grabFrames, openCamera } from "./people_ui.js";
 
 let C = null;          // app context
 let draft = {};        // pending settings changes
 let tab = "general";
 
 const TABS = [
-  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["presence", "Presence"],
+  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["contacts", "Contacts"], ["passwords", "Passwords"], ["presence", "Presence"],
   ["integrations", "Integrations"], ["apis", "API catalogue"], ["computers", "Computers & VPN"],
   ["protocols", "Protocols"], ["personas", "Personas"], ["schedule", "Schedule & alerts"], ["safety", "Powers & safety"], ["updates", "Plugins & updates"], ["advanced", "Advanced"],
 ];
@@ -27,7 +28,7 @@ async function render() {
   const body = $("#settings-body");
   body.innerHTML = "";
   await C.refresh();
-  const fn = { updates, personas, general, local: localAI, voice, people, presence, integrations, apis, computers, protocols, schedule, safety, advanced }[tab];
+  const fn = { updates, personas, general, local: localAI, voice, people, contacts: contactsTab, passwords: passwordsTab, presence, integrations, apis, computers, protocols, schedule, safety, advanced }[tab];
   try { await fn(body, C.state); } catch (e) { body.append(h("p", { class: "empty" }, `Couldn't load this section: ${e.message}`)); }
 }
 
@@ -115,7 +116,8 @@ function general(el, st) {
     h("h3", {}, "This device"),
     h("div", { class: "fields" }, h("div", { class: "field" }, h("label", {}, "Typed messages on this device come from"),
       h("select", { onchange: (e) => { C.setProfile(e.target.value); toast("Saved for this device"); } },
-        h("option", { value: "" }, "The owner"), ...people.map(([v, l]) => h("option", { value: v, selected: C.LS.get("profile", "") === v }, l))))),
+        h("option", { value: "" }, "The owner"), ...people.map(([v, l]) => h("option", { value: v, selected: C.LS.get("profile", "") === v }, l)))),
+      computerPicker()),
     h("h3", {}, "Location & time"),
     fields(
       field("city", "City", "text", { placeholder: "Garner" }), field("region", "State / region", "text", { placeholder: "North Carolina" }),
@@ -132,6 +134,204 @@ function general(el, st) {
     saveBar(),
   );
   el.append(phoneAppBox());
+}
+
+// which Edwin computer this browser is on (logins are typed here; its Windows Hello / webcam is used)
+function computerPicker() {
+  const sel = h("select", { onchange: (e) => { C.setComputer(e.target.value); toast("Saved for this device"); } }, h("option", { value: "" }, "Not set (Edwin's main computer)"));
+  api("/api/nodes").then((d) => { for (const c of d.computers) sel.append(h("option", { value: c.name, selected: C.LS.get("computer", "") === c.name }, c.name + (c.where === "local" ? " (runs Edwin)" : ""))); }).catch(() => {});
+  return h("div", { class: "field" }, h("label", {}, "This device is the computer"), sel,
+    h("small", { class: "help" }, "Logins are typed on this computer, and its Windows Hello or webcam confirms it's you."));
+}
+
+// ── Contacts (each person's own list) ────────────────────────────
+let contactsFor = "";
+async function contactsTab(el, st) {
+  el.append(...head("Contacts", "Each person has their own list. Edwin uses the list of whoever he recognises by voice (or phone/PIN), and shows no list at all for unknown voices."));
+  const people = (st.people || []).filter((p) => p.role !== "guest");
+  if (!people.length) { el.append(h("p", {}, "Add people in People & voices first.")); return; }
+  contactsFor = contactsFor || people.find((p) => p.role === "owner")?.name || people[0].name;
+  const pick = h("select", { style: "width:auto", onchange: (e) => { contactsFor = e.target.value; render(); } }, ...people.map((p) => h("option", { value: p.name, selected: p.name === contactsFor }, p.name)));
+  const q = h("input", { placeholder: "Search", style: "max-width:240px" });
+  const list = h("div", { class: "ct-table" });
+  const form = h("div");
+  const file = h("input", { type: "file", accept: ".vcf,text/vcard", hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = await api(`/api/contacts/import?person=${encodeURIComponent(contactsFor)}`, { method: "POST", body: await f.text() }).catch(() => ({}));
+    toast("Imported", `${r.imported || 0} contacts`); render();
+  } });
+  el.append(h("div", { class: "row", style: "gap:10px;align-items:center;flex-wrap:wrap" }, h("span", { class: "tiny" }, "Whose contacts"), pick, q,
+    h("button", { class: "btn small primary", onclick: () => edit({}) }, "Add contact"),
+    h("button", { class: "btn small", onclick: () => file.click(), title: "From iPhone (iCloud.com → Contacts → Export vCard), Android or Google Contacts" }, "Import .vcf"), file), form, list);
+  let rows = [];
+  const draw = () => {
+    const s = q.value.trim().toLowerCase();
+    list.innerHTML = "";
+    const shown = rows.filter((c) => !s || [c.name, c.nickname, c.relation, c.company, ...c.phones, ...c.emails].join(" ").toLowerCase().includes(s));
+    if (!shown.length) list.append(h("p", { class: "tiny" }, rows.length ? "No match." : `${contactsFor} has no contacts yet.`));
+    for (const c of shown) list.append(h("div", { class: "ct-row" },
+      h("div", {}, h("b", {}, (c.favorite ? "★ " : "") + c.name), c.relation ? h("span", { class: "tiny" }, ` · ${c.relation}`) : null,
+        h("div", { class: "tiny" }, [...c.phones, ...c.emails].join(" · ") || "No number or email")),
+      h("div", { class: "row", style: "gap:6px" }, h("button", { class: "btn small", onclick: () => edit(c) }, "Edit"),
+        h("button", { class: "btn small danger", onclick: async () => { if (!confirm(`Delete ${c.name}?`)) return; await api(`/api/contacts/${c.id}?person=${encodeURIComponent(contactsFor)}`, { method: "DELETE" }); load(); } }, "Delete"))));
+  };
+  q.oninput = draw;
+  async function load() { rows = (await api(`/api/contacts?person=${encodeURIComponent(contactsFor)}`)).contacts; draw(); }
+  function edit(c) {
+    const v = { name: c.name || "", nickname: c.nickname || "", relation: c.relation || "", phones: (c.phones || []).join(", "), emails: (c.emails || []).join(", "),
+      address: c.address || "", company: c.company || "", birthday: c.birthday || "", notes: c.notes || "", favorite: !!c.favorite };
+    const inp = (k, label, ph = "") => h("div", { class: "field" }, h("label", {}, label), h("input", { value: v[k], placeholder: ph, oninput: (e) => v[k] = e.target.value }));
+    form.innerHTML = "";
+    form.append(h("div", { class: "ct-form" }, h("h3", {}, c.id ? `Edit ${c.name}` : `New contact for ${contactsFor}`),
+      h("div", { class: "fields" }, inp("name", "Name"), inp("nickname", "Nickname"), inp("relation", "Relation", "mom, boss, plumber…"),
+        inp("phones", "Phone numbers", "comma-separated"), inp("emails", "Emails", "comma-separated"), inp("company", "Company"),
+        inp("address", "Address"), inp("birthday", "Birthday", "e.g. 1990-04-12")),
+      h("div", { class: "field" }, h("label", {}, "Notes"), h("textarea", { rows: 2, class: "field", style: "width:100%", oninput: (e) => v.notes = e.target.value }, v.notes)),
+      h("label", { class: "switch" }, h("input", { type: "checkbox", checked: v.favorite, onchange: (e) => v.favorite = e.target.checked }), "Favourite"),
+      h("div", { class: "row", style: "gap:8px;margin-top:10px" },
+        h("button", { class: "btn primary small", onclick: async () => {
+          const r = await api("/api/contacts", { method: "POST", body: { ...v, id: c.id, person: contactsFor } });
+          if (!r.ok) return toast("Couldn't save", r.error, "high");
+          form.innerHTML = ""; toast("Saved", r.contact.name); load();
+        } }, "Save"), h("button", { class: "btn small", onclick: () => { form.innerHTML = ""; } }, "Cancel"))));
+  }
+  load();
+}
+
+// ── Passwords (each person's own vault) ─────────────────────────
+let vaultFor = "";
+async function passwordsTab(el, st) {
+  el.append(...head("Passwords", "Each person's own vault, encrypted on your computer. Edwin can type a login into the window you're using (“Edwin, log me in to Netflix”) after confirming it's you, but he never sees the passwords himself."));
+  const people = (st.people || []).filter((p) => p.role !== "guest");
+  if (!people.length) { el.append(h("p", {}, "Add people in People & voices first.")); return; }
+  vaultFor = vaultFor || people.find((p) => p.role === "owner")?.name || people[0].name;
+  const d = await api(`/api/vault?person=${encodeURIComponent(vaultFor)}`);
+  const pick = h("select", { style: "width:auto", onchange: (e) => { vaultFor = e.target.value; render(); } }, ...people.map((p) => h("option", { value: p.name, selected: p.name === vaultFor }, p.name)));
+  const here = C.LS.get("computer", "");
+  el.append(h("div", { class: "row", style: "gap:10px;align-items:center;flex-wrap:wrap" }, h("span", { class: "tiny" }, "Whose vault"), pick,
+    h("span", { class: `pill ${d.unlocked ? "on" : ""}` }, d.unlocked ? `Unlocked until ${new Date(d.unlocked_until * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : `Locked · ${d.count} saved`),
+    d.unlocked ? h("button", { class: "btn small", onclick: async () => { await api("/api/vault/lock", { method: "POST", body: { person: vaultFor } }); render(); } }, "Lock now") : null));
+
+  // 1) how it's protected
+  const prot = h("section", { class: "vault-box" }, h("h3", {}, "How it confirms it's " + (d.is_owner ? "you" : d.person)));
+  el.append(prot);
+  const locked = !d.setup_open && !d.unlocked;
+  prot.append(h("p", { class: "tiny" }, `Face photos enrolled: ${d.face_photos} · Vault PIN: ${d.has_pin ? "set" : "not set"}.` +
+    (locked ? " Unlock first to change these." : d.setup_open ? " Set a PIN and enroll your face to start." : "")));
+  if (!locked) {
+    const pin = h("input", { type: "password", inputmode: "numeric", placeholder: d.has_pin ? "New PIN" : "4–12 digits", style: "max-width:160px" });
+    prot.append(h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:center" }, pin,
+      h("button", { class: "btn small", onclick: async () => { const r = await api("/api/vault/setup", { method: "POST", body: { person: vaultFor, pin: pin.value } }); if (!r.ok) return toast("Couldn't set PIN", r.error, "high"); toast("Vault PIN saved"); render(); } }, d.has_pin ? "Change PIN" : "Set PIN"),
+      h("button", { class: "btn small primary", onclick: () => enrollCam(prot) }, "Enroll face with webcam"),
+      h("button", { class: "btn small", onclick: () => upl.click() }, "Upload photos of " + (d.is_owner ? "me" : d.person)),
+      d.face_photos ? h("button", { class: "btn small danger", onclick: async () => { if (!confirm("Remove all enrolled face photos?")) return; await api("/api/vault/setup", { method: "POST", body: { person: vaultFor, clear_faces: true } }); render(); } }, "Remove face photos") : null));
+    const upl = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: async (e) => {
+      const imgs = await Promise.all([...e.target.files].slice(0, 12).map((f) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); })));
+      enrollSend(imgs);
+    } });
+    prot.append(upl);
+  }
+  prot.append(h("p", { class: "tiny" }, "Face check: a few webcam frames must match the enrolled photos. A webcam can be fooled by a good photo of you; Windows Hello (infrared camera or fingerprint) can't, so use it where your computer has it. Only face prints are stored, never the photos."));
+
+  // per computer
+  const tbl = h("table", { class: "list-table" }, h("tr", {}, h("th", {}, "Computer"), h("th", {}, "Detected"), h("th", {}, "Use")));
+  for (const c of d.computers) {
+    const det = c.hello ? "Windows Hello ✓" : c.hello_state ? `No Windows Hello (${c.why || c.hello_state})` : "Not checked yet";
+    const sel = h("select", { onchange: async (e) => { await api("/api/vault/setup", { method: "POST", body: { person: vaultFor, methods: { [c.name]: e.target.value } } }); toast("Saved", `${c.name}: ${e.target.selectedOptions[0].text}`); render(); } },
+      ...d.methods.map((m) => h("option", { value: m.id, selected: c.method === m.id, disabled: m.id === "hello" && !c.hello }, m.id === "auto" ? `Best available (now: ${({ hello: "Windows Hello", face: "face", pin: "PIN" })[c.effective]})` : m.label)));
+    tbl.append(h("tr", {}, h("td", {}, c.name + (here === c.name ? " · this device" : "")), h("td", { class: "tiny" }, det + (c.can_type === false ? " · can't type logins" : "")), h("td", {}, sel)));
+  }
+  prot.append(h("h4", {}, "Per computer"), tbl, h("button", { class: "btn small", onclick: async () => { toast("Checking computers…"); await api("/api/vault/setup", { method: "POST", body: { person: vaultFor, recheck: true } }); render(); } }, "Check again"),
+    h("p", { class: "tiny" }, "Windows Hello confirms the Windows account on that PC, so it only unlocks the owner's vault; other people use their face or PIN."));
+
+  // 2) unlock
+  if (!d.unlocked) {
+    const box = h("section", { class: "vault-box" }, h("h3", {}, "Unlock"));
+    const pin = h("input", { type: "password", inputmode: "numeric", placeholder: "Vault PIN", style: "max-width:160px" });
+    const st2 = h("span", { class: "tiny" });
+    const helloPcs = d.is_owner ? d.computers.filter((c) => c.hello) : [];
+    box.append(h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:center" },
+      d.face_photos ? h("button", { class: "btn small primary", onclick: () => faceUnlock(st2) }, "Unlock with my face") : null,
+      ...helloPcs.map((c) => h("button", { class: "btn small primary", onclick: async () => { st2.textContent = `Look at ${c.name}'s Windows Hello prompt…`; const r = await api("/api/vault/unlock", { method: "POST", body: { person: vaultFor, hello: c.name } }); if (r.ok) render(); else st2.textContent = r.error; } }, `Windows Hello on ${c.name}`)),
+      d.has_pin ? pin : null, d.has_pin ? h("button", { class: "btn small", onclick: async () => { const r = await api("/api/vault/unlock", { method: "POST", body: { person: vaultFor, pin: pin.value } }); if (r.ok) render(); else st2.textContent = r.error; } }, "Unlock with PIN") : null, st2));
+    if (!d.face_photos && !d.has_pin) box.append(h("p", { class: "tiny" }, "Set a PIN or enroll a face above first."));
+    el.append(box);
+    return;
+  }
+
+  // 3) entries
+  const list = h("div", { class: "ct-table" });
+  const form = h("div");
+  const csv = h("input", { type: "file", accept: ".csv,text/csv", hidden: true, onchange: async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const r = await api(`/api/vault/import?person=${encodeURIComponent(vaultFor)}`, { method: "POST", body: await f.text() }).catch((x) => ({ error: x.message }));
+    toast("Imported", `${r.imported ?? 0} logins. Delete the exported CSV file now — it isn't encrypted.`); render();
+  } });
+  el.append(h("section", { class: "vault-box" }, h("h3", {}, `Saved logins (${d.entries.length})`),
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" }, h("button", { class: "btn small primary", onclick: () => edit({}) }, "Add login"),
+      h("button", { class: "btn small", onclick: () => csv.click(), title: "Chrome: Settings → Passwords → ⋮ → Export. Edge, Firefox, Bitwarden and 1Password exports work too." }, "Import CSV from Chrome / Edge"), csv),
+    form, list));
+  for (const r of d.entries) {
+    const shown = h("code", { class: "pw" }, "••••••••");
+    list.append(h("div", { class: "ct-row" },
+      h("div", {}, h("b", {}, r.site), h("div", { class: "tiny" }, [r.username, r.url].filter(Boolean).join(" · ") || "—"), shown),
+      h("div", { class: "row", style: "gap:6px;flex-wrap:wrap" },
+        h("button", { class: "btn small", onclick: async () => { if (shown.dataset.on) { shown.textContent = "••••••••"; delete shown.dataset.on; return; } const s = await api("/api/vault/reveal", { method: "POST", body: { person: vaultFor, id: r.id } }); shown.textContent = s.password || "(empty)"; shown.dataset.on = 1; setTimeout(() => { shown.textContent = "••••••••"; delete shown.dataset.on; }, 20000); } }, "Show"),
+        h("button", { class: "btn small", onclick: async () => { const s = await api("/api/vault/reveal", { method: "POST", body: { person: vaultFor, id: r.id } }); copyText(s.password); toast("Copied", "Clears from view in 20 s; paste it now."); } }, "Copy"),
+        h("button", { class: "btn small", onclick: async () => { const s = await api("/api/vault/reveal", { method: "POST", body: { person: vaultFor, id: r.id } }); edit(s); } }, "Edit"),
+        h("button", { class: "btn small danger", onclick: async () => { if (!confirm(`Delete the ${r.site} login?`)) return; await api(`/api/vault/entry/${r.id}?person=${encodeURIComponent(vaultFor)}`, { method: "DELETE" }); render(); } }, "Delete"))));
+  }
+  function edit(e) {
+    const v = { site: e.site || "", url: e.url || "", username: e.username || "", password: e.password || "", notes: e.notes || "" };
+    const pw = h("input", { type: "password", value: v.password, oninput: (x) => v.password = x.target.value, autocomplete: "new-password" });
+    const inp = (k, label, ph = "") => h("div", { class: "field" }, h("label", {}, label), h("input", { value: v[k], placeholder: ph, oninput: (x) => v[k] = x.target.value }));
+    form.innerHTML = "";
+    form.append(h("div", { class: "ct-form" }, h("h3", {}, e.id ? `Edit ${e.site}` : "New login"),
+      h("div", { class: "fields" }, inp("site", "Name", "Netflix"), inp("url", "Web address", "netflix.com"), inp("username", "Username / email"),
+        h("div", { class: "field" }, h("label", {}, "Password"), pw, h("div", { class: "row", style: "gap:6px;margin-top:4px" },
+          h("button", { class: "btn small", onclick: async () => { const g = await api("/api/vault/generate?length=20"); v.password = g.password; pw.value = g.password; pw.type = "text"; } }, "Generate strong"),
+          h("button", { class: "btn small", onclick: () => { pw.type = pw.type === "password" ? "text" : "password"; } }, "Show")))),
+      h("div", { class: "field" }, h("label", {}, "Notes (encrypted)"), h("textarea", { rows: 2, class: "field", style: "width:100%", oninput: (x) => v.notes = x.target.value }, v.notes)),
+      h("div", { class: "row", style: "gap:8px;margin-top:10px" },
+        h("button", { class: "btn primary small", onclick: async () => { const r = await api("/api/vault/entry", { method: "POST", body: { ...v, id: e.id, person: vaultFor } }); if (!r.ok) return toast("Couldn't save", r.error, "high"); toast("Saved", v.site); render(); } }, "Save"),
+        h("button", { class: "btn small", onclick: () => { form.innerHTML = ""; } }, "Cancel"))));
+  }
+
+  async function faceUnlock(st2) {
+    st2.textContent = "Starting camera…";
+    const { video, stop } = await camBox(el);
+    if (!video) { st2.textContent = "Camera unavailable."; return; }
+    st2.textContent = "Hold still…";
+    await new Promise((r) => setTimeout(r, 800));
+    const frames = await grabFrames(video, 4, 450); stop();
+    st2.textContent = "Checking…";
+    const r = await api("/api/vault/unlock", { method: "POST", body: { person: vaultFor, frames } });
+    if (r.ok) render(); else st2.textContent = `${r.error || "Not recognised."}${r.score != null ? ` (match ${r.score})` : ""}`;
+  }
+  async function enrollCam(where) {
+    const { video, stop } = await camBox(where, "Look at the camera. Edwin takes 5 pictures; turn your head slightly between them.");
+    if (!video) return toast("Camera unavailable", "Allow camera access for Edwin in the browser.", "high");
+    await new Promise((r) => setTimeout(r, 900));
+    const imgs = await grabFrames(video, 5, 700); stop();
+    enrollSend(imgs);
+  }
+  async function enrollSend(images) {
+    toast("Enrolling face…", "First time downloads the face model (about 40 MB).");
+    const r = await api("/api/vault/setup", { method: "POST", body: { person: vaultFor, images } });
+    if (!r.ok) return toast("Couldn't enroll", r.error, "high");
+    const f = r.faces || {};
+    toast(`Face photos: ${f.total}`, `${f.added} added${f.problems?.length ? ` · ${f.problems.join("; ")}` : ""}`, f.added ? "normal" : "high");
+    render();
+  }
+}
+async function camBox(where, note = "") {
+  let stream;
+  try { stream = await openCamera(); } catch { return {}; }
+  const video = h("video", { autoplay: true, muted: true, playsinline: true, class: "verify-video" });
+  const box = h("div", { class: "verify-cam inline" }, video, h("div", { class: "verify-ring" }), note ? h("p", { class: "tiny" }, note) : null);
+  where.append(box);
+  video.srcObject = stream; await video.play().catch(() => {});
+  return { video, stop: () => { stream.getTracks().forEach((t) => t.stop()); box.remove(); } };
 }
 
 // ── Remote access (Tailscale Funnel watcher) ─────────────────────

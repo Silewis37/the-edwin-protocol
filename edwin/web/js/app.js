@@ -4,6 +4,7 @@ import { $, $$, h, api, toast, spark, chart, timeAgo } from "./ui.js";
 import { Mic, Player, BrowserSTT, chime } from "./audio.js";
 import { Reactor } from "./reactor.js";
 import { openSettings } from "./settings.js";
+import { setSpeaker, contactsChanged, showVerify } from "./people_ui.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
 
@@ -105,7 +106,7 @@ function connect() {
       if (S.boot && hv.boot && hv.boot !== S.boot && setting("new_chat_on_open", true)) { startFreshChat("restart"); loadHistory(); }
       S.boot = hv.boot || S.boot;
     } catch { /* keep going */ }
-    send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, greet: true });
+    send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: LS.get("computer", ""), greet: true });
     setVisual();
   };
   ws.onmessage = (e) => { try { onEvent(JSON.parse(e.data)); } catch (err) { console.error(err); } };
@@ -127,6 +128,7 @@ function onEvent(m) {
     case "welcome": S.clientId = m.client_id; break;
     case "turn_start": {
       if (!m.internal && m.text) addUser(m.text, m.speaker, m.source);
+      if (!m.internal && m.speaker) setSpeaker(m.speaker, m.role);
       startTurn(m.turn);
       S.busy = true; setVisual();
       break;
@@ -178,6 +180,8 @@ function onEvent(m) {
       if (!mic.prefs.deviceId && mic.ctx) mic.restart();
       if (!player.sinkId) player.setSink?.("");
       break;
+    case "vault_verify": showVerify(m, send); break;
+    case "contacts": contactsChanged(); break;
     case "sessions": case "presence": case "metrics": case "jobs": case "people": case "settings": case "nodes": refreshSoon(); dashboardNudge(); break;
   }
 }
@@ -328,7 +332,8 @@ function onHeard(m) {
   if (m.mode && m.mode !== "single-user" && m.mode !== "too-short") {
     chip.textContent = m.role === "guest" ? `Guest voice (${Math.round((m.score || 0) * 100)}%)` : `${m.speaker} · ${Math.round((m.score || 0) * 100)}% match`;
     chip.className = "chip " + (m.role === "guest" ? "guest" : "known");
-  } else if (m.mode === "single-user") { chip.textContent = `${m.speaker}`; chip.className = "chip known"; }
+    setSpeaker(m.speaker, m.role);
+  } else if (m.mode === "single-user") { chip.textContent = `${m.speaker}`; chip.className = "chip known"; setSpeaker(m.speaker, m.role || "owner"); }
 }
 
 function transcriptLine(speaker, text) {
@@ -720,7 +725,7 @@ function wireUI() {
   const deep = $("#btn-deep"); deep.setAttribute("aria-pressed", "false");
   deep.onclick = () => { S.deep = !S.deep; deep.setAttribute("aria-pressed", String(S.deep)); };
   const vo = $("#btn-voiceout"); vo.setAttribute("aria-pressed", String(S.voiceOut));
-  vo.onclick = () => { S.voiceOut = !S.voiceOut; LS.set("voiceOut", S.voiceOut); vo.setAttribute("aria-pressed", String(S.voiceOut)); if (!S.voiceOut) player.stop(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile }); };
+  vo.onclick = () => { S.voiceOut = !S.voiceOut; LS.set("voiceOut", S.voiceOut); vo.setAttribute("aria-pressed", String(S.voiceOut)); if (!S.voiceOut) player.stop(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: LS.get("computer", "") }); };
   $("#stop").onclick = () => { player.stop(); send({ type: "stop" }); };
   $("#confirm-yes").onclick = () => answerConfirm(true);
   $("#confirm-no").onclick = () => answerConfirm(false);
@@ -767,6 +772,6 @@ function renderPersonas(meta) {
   };
 }
 
-const ctx = { get state() { return S.state; }, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p }); } };
+const ctx = { get state() { return S.state; }, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
 
 boot();

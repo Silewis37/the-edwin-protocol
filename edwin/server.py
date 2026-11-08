@@ -283,6 +283,207 @@ async def people_del(name: str, request: Request):
     return {"ok": edwin.people.delete(name)}
 
 
+# ── contacts (each person's own list; the owner's HUD can manage everyone's) ──
+def _contact_owner(person: str) -> int:
+    row = edwin.people.get(person) if person else None
+    if not row:
+        row = edwin.people.get(edwin.people.owner().id) if person in ("", "owner") else None
+    if not row or row["role"] == "guest":
+        raise HTTPException(404, "No such person (guests have no contacts).")
+    return row["id"]
+
+
+@app.get("/api/contacts")
+async def contacts_list(request: Request, person: str = "", q: str = ""):
+    authed(request)
+    pid = _contact_owner(person)
+    return {"person": edwin.people.get(pid)["name"], "contacts": edwin.contacts.list(pid, q)}
+
+
+@app.post("/api/contacts")
+async def contacts_save(request: Request):
+    authed(request)
+    b = await request.json()
+    pid = _contact_owner(b.pop("person", ""))
+    cid = b.pop("id", None)
+    try:
+        return {"ok": True, "contact": edwin.contacts.save(pid, b, int(cid) if cid else None)}
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+
+
+@app.delete("/api/contacts/{cid}")
+async def contacts_delete(cid: int, request: Request, person: str = ""):
+    authed(request)
+    return {"ok": edwin.contacts.delete(_contact_owner(person), cid)}
+
+
+@app.post("/api/contacts/import")
+async def contacts_import(request: Request, person: str = ""):
+    authed(request)
+    pid = _contact_owner(person)
+    text = (await request.body()).decode("utf-8", "replace")
+    return {"ok": True, "imported": edwin.contacts.import_vcf(pid, text)}
+
+
+# ── password vault ──
+def _vault_pid(person: str) -> int:
+    return _contact_owner(person)
+
+
+@app.get("/api/vault")
+async def vault_get(request: Request, person: str = ""):
+    """Locked: only counts and how to verify. Unlocked (this person verified): the entries (no passwords)."""
+    authed(request)
+    pid = _vault_pid(person)
+    V, F = edwin.vault, edwin.faceid
+    caps = edwin.db.kv_get("auth_caps", {}) or {}
+    comps = [{"name": n["name"], "online": n.get("online", True), **caps.get(n["name"], {}),
+              "method": (edwin.settings.vault_methods or {}).get(n["name"], "auto"),
+              "effective": V.method_for(n["name"], pid)} for n in edwin.nodes.list()]
+    unlocked = V.is_unlocked(pid)
+    count = edwin.db.one("SELECT COUNT(*) n FROM vault WHERE person_id=?", (pid,))["n"]
+    return {"person": edwin.people.get(pid)["name"], "is_owner": pid == edwin.people.owner().id, "unlocked": unlocked,
+            "unlocked_until": V._unlocked.get(pid, 0), "count": count, "entries": V.list(pid) if unlocked else [],
+            "has_pin": V.has_pin(pid), "face_photos": F.enrolled(pid), "face": F.status(), "computers": comps,
+            "methods": [{"id": k, "label": v} for k, v in __import__("edwin.vault", fromlist=["METHODS"]).METHODS.items()],
+            "setup_open": not V.has_pin(pid) and not F.enrolled(pid)}
+
+
+@app.post("/api/vault/unlock")
+async def vault_unlock(request: Request):
+    """Verify from Settings: {person, pin} | {person, frames:[jpeg data URLs]} | {person, hello: computer}."""
+    authed(request)
+    b = await request.json()
+    pid = _vault_pid(b.get("person", ""))
+    V = edwin.vault
+    if b.get("pin") is not None:
+        if V.check_pin(pid, str(b["pin"])):
+            V.unlock(pid, "vault PIN")
+            return {"ok": True}
+        return {"ok": False, "error": "Wrong PIN."}
+    if b.get("frames"):
+        try:
+            await edwin.faceid.ensure_models()
+            r = await asyncio.to_thread(edwin.faceid.verify, pid, b["frames"])
+        except Exception as ex:
+            return {"ok": False, "error": f"Face check unavailable: {ex}"}
+        if r.get("ok"):
+            V.unlock(pid, f"face ({r.get('score')})")
+            return {"ok": True, "score": r.get("score")}
+        edwin.db.log("vault", {"person": pid, "failed": "face", "score": r.get("score")})
+        return {"ok": False, "error": r.get("reason"), "score": r.get("score")}
+    if b.get("hello"):
+        if pid != edwin.people.owner().id:
+            return {"ok": False, "error": "Windows Hello verifies the PC's Windows account, so it only unlocks the owner's vault."}
+        r = await edwin.nodes.command(b["hello"], "auth.hello", {"message": "Unlock Edwin's password vault"}, timeout=120)
+        if r.get("ok"):
+            V.unlock(pid, f"Windows Hello on {b['hello']}")
+            return {"ok": True}
+        return {"ok": False, "error": r.get("error") or "Windows Hello didn't confirm it."}
+    return {"ok": False, "error": "Nothing to verify."}
+
+
+@app.post("/api/vault/lock")
+async def vault_lock(request: Request):
+    authed(request)
+    b = await request.json()
+    edwin.vault.lock(_vault_pid(b.get("person", "")) if b.get("person") else None)
+    return {"ok": True}
+
+
+@app.post("/api/vault/answer/{rid}")
+async def vault_answer(rid: str, request: Request):
+    """The HUD's reply to a verification Edwin asked for (face frames, PIN, or cancel)."""
+    authed(request)
+    return {"ok": edwin.vault.answer(rid, await request.json())}
+
+
+def _vault_open(pid: int) -> None:
+    if not edwin.vault.is_unlocked(pid):
+        raise HTTPException(403, "Verify first (the vault is locked).")
+
+
+@app.post("/api/vault/entry")
+async def vault_entry(request: Request):
+    authed(request)
+    b = await request.json()
+    pid = _vault_pid(b.get("person", ""))
+    _vault_open(pid)
+    if not (b.get("site") or "").strip():
+        return {"ok": False, "error": "Give it a name (e.g. Netflix)."}
+    eid = edwin.vault.save(pid, b["site"], b.get("username", ""), b.get("password"), b.get("url", ""),
+                           b.get("notes"), int(b["id"]) if b.get("id") else None)
+    return {"ok": True, "id": eid}
+
+
+@app.post("/api/vault/reveal")
+async def vault_reveal(request: Request):
+    authed(request)
+    b = await request.json()
+    pid = _vault_pid(b.get("person", ""))
+    _vault_open(pid)
+    edwin.db.log("vault", {"person": pid, "revealed": int(b["id"])})
+    return {"ok": True, **edwin.vault.reveal(pid, int(b["id"]))}
+
+
+@app.delete("/api/vault/entry/{eid}")
+async def vault_delete(eid: int, request: Request, person: str = ""):
+    authed(request)
+    pid = _vault_pid(person)
+    _vault_open(pid)
+    edwin.vault.delete(pid, eid)
+    return {"ok": True}
+
+
+@app.post("/api/vault/import")
+async def vault_import(request: Request, person: str = ""):
+    authed(request)
+    pid = _vault_pid(person)
+    _vault_open(pid)
+    return {"ok": True, "imported": edwin.vault.import_csv(pid, (await request.body()).decode("utf-8", "replace"))}
+
+
+@app.get("/api/vault/generate")
+async def vault_generate(request: Request, length: int = 20):
+    authed(request)
+    return {"password": edwin.vault.generate(length)}
+
+
+@app.post("/api/vault/setup")
+async def vault_setup(request: Request):
+    """Set the vault PIN / enroll face photos / clear photos. First setup is open; after that, verify first."""
+    authed(request)
+    b = await request.json()
+    pid = _vault_pid(b.get("person", ""))
+    V, F = edwin.vault, edwin.faceid
+    if (V.has_pin(pid) or F.enrolled(pid)) and not V.is_unlocked(pid):
+        raise HTTPException(403, "Verify first (to change how this vault is protected).")
+    out: dict = {"ok": True}
+    try:
+        if b.get("pin"):
+            V.set_pin(pid, str(b["pin"]))
+            out["pin"] = True
+        if b.get("clear_faces"):
+            F.clear(pid)
+        if b.get("images"):
+            await F.ensure_models()
+            out["faces"] = await asyncio.to_thread(F.enroll, pid, b["images"])
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+    except Exception as ex:
+        return {"ok": False, "error": f"Face setup failed: {ex}"}
+    if b.get("methods"):
+        m = dict(edwin.settings.vault_methods or {})
+        m.update({k: v for k, v in b["methods"].items() if v in ("auto", "hello", "face", "pin")})
+        update_settings({"vault_methods": m})
+        edwin.settings.vault_methods = m
+    if b.get("recheck"):
+        for n in edwin.nodes.list():
+            await edwin.nodes.probe_auth(n["name"])
+    return out
+
+
 @app.get("/api/access")
 async def access_get(request: Request):
     """Areas, presets and every person's access profile (PINs never leave the server)."""
@@ -1107,6 +1308,7 @@ async def ws(websocket: WebSocket):
                 client.voice_out = bool(m.get("voice_out", True))
                 client.speak_typed = bool(m.get("speak_typed", False))  # type: ignore[attr-defined]
                 client.profile = m.get("profile") or ""  # type: ignore[attr-defined]
+                client.computer = m.get("computer") or ""
                 if m.get("greet"):
                     spawn(_greet(client))
             elif t == "chat":
