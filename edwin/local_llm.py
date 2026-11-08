@@ -15,8 +15,12 @@ import html as _html
 import json
 import logging
 import re
+import os
+import sys
 import time
 import uuid
+from collections import deque
+from urllib.parse import urlparse
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 if TYPE_CHECKING:
@@ -240,11 +244,29 @@ def to_ollama_messages(history: list[dict], vision: bool) -> list[dict]:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+class _RingHandler(logging.Handler):
+    def __init__(self, buf: deque):
+        super().__init__(logging.INFO)
+        self.buf = buf
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            self.buf.append(self.format(record))
+        except Exception:
+            pass
+
+
 class LocalAI:
     def __init__(self, edwin: "Edwin"):
         self.edwin = edwin
         self._caps: dict[str, list[str]] = {}
         self.last_error = ""
+        self.requests: deque = deque(maxlen=200)       # every call Edwin made to Ollama (for the monitor)
+        self.logbuf: deque = deque(maxlen=400)          # Edwin's own local-AI log lines
+        h = _RingHandler(self.logbuf)
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+        logging.getLogger("edwin.local").addHandler(h)
+        logging.getLogger("edwin.local").setLevel(logging.INFO)
 
     # ── settings ──
     @property
@@ -318,6 +340,90 @@ class LocalAI:
         return {"ok": True, "url": self.base, "version": v.get("version"), "models": models,
                 "loaded": [m.get("name") for m in ps.get("models", [])]}
 
+    # ── monitor: what Ollama is doing, what Edwin sent it, and Ollama's own server log ──
+    def is_local_server(self) -> bool:
+        import socket
+        host = (urlparse(self.base).hostname or "").lower()
+        if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+            return True
+        try:
+            mine = {socket.gethostname().lower(), socket.getfqdn().lower()}
+            mine |= {a[4][0] for a in socket.getaddrinfo(socket.gethostname(), None)}
+        except Exception:
+            return False
+        return host in mine
+
+    async def server_log(self, lines: int = 150) -> dict:
+        """Ollama's own log, when Ollama runs on this computer."""
+        if not self.is_local_server():
+            host = urlparse(self.base).hostname
+            return {"available": False, "where": host,
+                    "hint": f"Ollama runs on {host}, so its log is on that machine. Linux: journalctl -u ollama -f · "
+                            "Windows: %LOCALAPPDATA%\\Ollama\\server.log · macOS: ~/.ollama/logs/server.log"}
+        paths = []
+        if os.name == "nt":
+            paths.append(os.path.join(os.environ.get("LOCALAPPDATA", ""), "Ollama", "server.log"))
+        paths.append(os.path.expanduser("~/.ollama/logs/server.log"))
+        for p in paths:
+            if p and os.path.exists(p):
+                try:
+                    with open(p, "rb") as f:
+                        f.seek(0, 2)
+                        f.seek(max(0, f.tell() - 200_000))
+                        txt = f.read().decode("utf-8", "replace").splitlines()[-lines:]
+                    return {"available": True, "source": p, "lines": txt}
+                except OSError as ex:
+                    return {"available": False, "hint": f"Couldn't read {p}: {ex}"}
+        if sys.platform.startswith("linux"):
+            import asyncio
+            for cmd in (["journalctl", "-u", "ollama", "-n", str(lines), "--no-pager", "-o", "short-iso"],
+                        ["sudo", "-n", "journalctl", "-u", "ollama", "-n", str(lines), "--no-pager", "-o", "short-iso"]):
+                try:
+                    p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                             stderr=asyncio.subprocess.STDOUT)
+                    out, _ = await asyncio.wait_for(p.communicate(), 10)
+                except Exception:
+                    continue
+                txt = out.decode("utf-8", "replace").splitlines()
+                if p.returncode == 0 and txt and not any("No journal files" in t or "not seeing messages" in t
+                                                         for t in txt[:2]):
+                    return {"available": True, "source": "journalctl -u ollama", "lines": txt[-lines:]}
+            return {"available": False,
+                    "hint": "Ollama's log is in the system journal, which Edwin's user can't read. Fix once with: "
+                            "sudo usermod -aG systemd-journal $USER (then restart Edwin). Or view it yourself: "
+                            "journalctl -u ollama -f"}
+        return {"available": False, "hint": "Ollama's log file wasn't found on this computer."}
+
+    async def monitor(self) -> dict:
+        st = await self.status()
+        running = []
+        if st.get("ok"):
+            try:
+                for m in (await self._get("/api/ps", 5)).get("models", []):
+                    size, vram = m.get("size", 0) or 0, m.get("size_vram", 0) or 0
+                    running.append({"name": m.get("name"), "size_gb": round(size / 1e9, 1),
+                                    "gpu_pct": round(100 * vram / size) if size else 0,
+                                    "ctx": m.get("context_length"), "until": m.get("expires_at", ""),
+                                    "params": (m.get("details") or {}).get("parameter_size", ""),
+                                    "quant": (m.get("details") or {}).get("quantization_level", "")})
+            except Exception:
+                pass
+        reqs = list(self.requests)
+        done = [r for r in reqs if r.get("status") == "ok" and r.get("tok_s")]
+        return {"status": st, "mode": self.mode, "model": self.s.local_model,
+                "helper": self.s.local_helper_model or self.s.local_model, "running": running,
+                "requests": reqs[:60], "edwin_log": list(self.logbuf)[-150:],
+                "server_log": await self.server_log(),
+                "avg_tok_s": round(sum(r["tok_s"] for r in done[:20]) / len(done[:20]), 1) if done else None,
+                "errors": sum(1 for r in reqs[:50] if r.get("status") == "error"),
+                "claude_used_today": self._claude_today()}
+
+    def _claude_today(self) -> int:
+        from datetime import datetime
+        start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+        r = self.edwin.db.one("SELECT COUNT(*) n FROM usage WHERE ts>=? AND model NOT LIKE 'ollama:%'", (start,))
+        return int(r["n"]) if r else 0
+
     async def capabilities(self, model: str) -> list[str]:
         if model in self._caps:
             return self._caps[model]
@@ -349,7 +455,8 @@ class LocalAI:
             raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
 
     async def chat(self, model: str, messages: list[dict], tools: list[dict] | None = None,
-                   on_delta: Callable[[str], Awaitable[None]] | None = None, max_tokens: int = 0) -> dict:
+                   on_delta: Callable[[str], Awaitable[None]] | None = None, max_tokens: int = 0,
+                   purpose: str = "") -> dict:
         """Streamed chat. Returns {"content", "tool_calls", "prompt_tokens", "output_tokens"}."""
         body: dict[str, Any] = {"model": model, "messages": messages, "stream": True,
                                 "keep_alive": self.s.local_keep_alive or "30m",
@@ -362,6 +469,24 @@ class LocalAI:
         if "thinking" in caps:
             body["think"] = bool(self.s.local_think)          # off = much faster replies
         content, calls, usage = [], [], {"prompt_tokens": 0, "output_tokens": 0}
+        rec = {"ts": time.time(), "model": model, "purpose": purpose or ("turn" if tools is not None else "helper"),
+               "tools_offered": len(tools or []), "msgs": len(messages), "status": "running"}
+        self.requests.appendleft(rec)
+        t0 = time.time()
+        try:
+            out = await self._chat_stream(body, on_delta, content, calls, usage, rec, t0)
+        except Exception as ex:
+            rec.update({"status": "error", "error": str(ex)[:300], "secs": round(time.time() - t0, 2)})
+            log.warning("ollama %s failed after %.1fs: %s", model, time.time() - t0, ex)
+            raise
+        rec.update({"status": "ok", "secs": round(time.time() - t0, 2), "tool_calls": [c["name"] for c in calls],
+                    "reply_chars": len(out["content"])})
+        log.info("ollama %s: %d→%d tokens in %.1fs (%s tok/s)%s", model, rec.get("prompt_tokens", 0),
+                 rec.get("output_tokens", 0), rec["secs"], rec.get("tok_s", "?"),
+                 f", tools: {', '.join(rec['tool_calls'])}" if calls else "")
+        return out
+
+    async def _chat_stream(self, body, on_delta, content, calls, usage, rec, t0) -> dict:
         async with self.edwin.http.stream("POST", self.base + "/api/chat", json=body, timeout=None) as r:
             if r.status_code >= 400:
                 raise RuntimeError(f"Ollama {r.status_code}: {(await r.aread())[:400]!r}")
@@ -373,6 +498,8 @@ class LocalAI:
                     raise RuntimeError(f"Ollama: {ev['error']}")
                 m = ev.get("message") or {}
                 if m.get("content"):
+                    if "first_token" not in rec:
+                        rec["first_token"] = round(time.time() - t0, 2)
                     content.append(m["content"])
                     if on_delta:
                         await on_delta(m["content"])
@@ -386,13 +513,18 @@ class LocalAI:
                             args = {}
                     calls.append({"name": fn.get("name", ""), "input": args})
                 if ev.get("done"):
-                    usage = {"prompt_tokens": ev.get("prompt_eval_count", 0), "output_tokens": ev.get("eval_count", 0)}
+                    usage.update({"prompt_tokens": ev.get("prompt_eval_count", 0), "output_tokens": ev.get("eval_count", 0)})
+                    ed, pd = ev.get("eval_duration") or 0, ev.get("prompt_eval_duration") or 0
+                    rec.update({"prompt_tokens": usage["prompt_tokens"], "output_tokens": usage["output_tokens"],
+                                "tok_s": round(usage["output_tokens"] / (ed / 1e9), 1) if ed else None,
+                                "prompt_tok_s": round(usage["prompt_tokens"] / (pd / 1e9), 1) if pd else None,
+                                "load_secs": round((ev.get("load_duration") or 0) / 1e9, 2)})
         return {"content": "".join(content), "tool_calls": calls, **usage}
 
     async def quick(self, prompt: str, system: str = "", max_tokens: int = 1500) -> str:
         model = self.s.local_helper_model or self.s.local_model
         out = await self.chat(model, [{"role": "system", "content": system or "You are a precise assistant. Reply with only what is asked."},
-                                      {"role": "user", "content": prompt}], max_tokens=max_tokens)
+                                      {"role": "user", "content": prompt}], max_tokens=max_tokens, purpose="helper")
         self._record(model, out)
         return re.sub(r"(?s)<think>.*?</think>", "", out["content"]).strip()
 
@@ -449,8 +581,17 @@ class LocalAI:
         all_specs = [t for t in e.tools.specs_for(person)] + LOCAL_WEB
         if sid.startswith("tmp-"):
             all_specs = [t for t in all_specs if t["name"] != "memory_save"]
-        system = (prompts.build_static_system(s) + "\n\n" + e.dynamic_context(person, sid) +
-                  "\n\n# Running locally\nYou are running on the user's own server. Answer directly and briefly; call "
+        static = prompts.build_static_system(s).replace(
+            "You are powered by Claude (made by Anthropic)",
+            f"Right now you are powered by {model}, an open model running locally through Ollama — NOT Claude")
+        mode = {"local": "local only (Claude is never used)", "smart": "smart (local for everyday requests, Claude for "
+                "heavy lifting)", "fallback": "fallback (Claude first; local when Claude is unavailable)"}.get(self.mode, self.mode)
+        system = (static + "\n\n" + e.dynamic_context(person, sid) +
+                  f"\n\n# Which AI you are\nThis reply is generated by the local model {model} via Ollama at "
+                  f"{self.base}, in {mode} mode. If asked what AI, model or 'core' you're running on, say exactly that. "
+                  "Earlier replies in this conversation may have come from a different model (each reply in the HUD is "
+                  "labelled); don't claim to be Claude.\n"
+                  "\n# Running locally\nYou are running on the user's own server. Answer directly and briefly; call "
                   "tools whenever they help (weather, calendar, news, system status, protocols…). After a protocol_run "
                   "result, carry out every step with your tools before answering. Never invent tool results."
                   + ("\nIf a request needs heavy lifting (deep research, long writing, coding, careful analysis), call "
@@ -458,7 +599,7 @@ class LocalAI:
         final: list[str] = []
         if note:
             await hub.emit({"type": "delta", "turn": turn_id, "text": note + "\n\n"}, session_id=sid)
-        await hub.emit({"type": "model", "turn": turn_id, "name": f"Local · {model}"}, session_id=sid)
+        await hub.emit({"type": "model", "turn": turn_id, "name": f"Local · {model}", "engine": "local"}, session_id=sid)
         turn_text = _text_of(history[-1]["content"]) if history else ""
         limit = int(s.local_max_tools or 0)
         for step in range(10):
@@ -495,7 +636,7 @@ class LocalAI:
             if not content:
                 content = [{"type": "text", "text": "(no reply)"}]
             history.append({"role": "assistant", "content": content})
-            e.sessions.append(sid, "assistant", content, speaker=s.assistant_name)
+            e.sessions.append(sid, "assistant", content, speaker=s.assistant_name, engine=f"Local · {model}")
             if not uses:
                 break
             results = []

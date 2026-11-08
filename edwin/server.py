@@ -559,7 +559,8 @@ async def session_messages(sid: str, request: Request):
             continue
         text = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if b.get("type") == "text")
         if text.strip():
-            out.append({"role": r["role"], "text": text, "speaker": r["speaker"], "ts": r["created"]})
+            out.append({"role": r["role"], "text": text, "speaker": r["speaker"], "ts": r["created"],
+                        "engine": r.get("engine") or ""})
     return {"messages": out[-200:], "summary": edwin.sessions.summary(sid)}
 
 
@@ -917,6 +918,14 @@ async def phone_action(request: Request):
 
 
 # ── Local AI (Ollama) ───────────────────────────────────────────────
+@app.get("/api/local/monitor")
+async def local_monitor(request: Request):
+    """Live view of the local AI: Ollama status, loaded models (GPU/CPU split), every request Edwin made, Edwin's
+    local-AI log and Ollama's own server log (when it runs on this computer)."""
+    authed(request)
+    return await edwin.local.monitor()
+
+
 @app.get("/api/local")
 async def local_status(request: Request):
     authed(request)

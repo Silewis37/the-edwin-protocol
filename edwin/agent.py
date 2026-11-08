@@ -190,6 +190,8 @@ class Agent:
         if sid.startswith("call-") and s.phone_owner_fast and not deep:
             model = s.fast_model            # phone calls: quick replies, lower cost
         effort = "high" if deep else s.effort
+        await e.hub.emit({"type": "model", "turn": turn_id, "name": f"Claude · {model}", "engine": "claude"},
+                         session_id=sid)
         final_texts: list[str] = []
         pending_tool_uses: list[dict] = []
         drop_thinking = False
@@ -223,7 +225,8 @@ class Agent:
                     raise
                 assistant_content = [_dump_block(b) for b in message.content]
                 history.append({"role": "assistant", "content": assistant_content})
-                e.sessions.append(sid, "assistant", assistant_content, speaker=s.assistant_name)
+                e.sessions.append(sid, "assistant", assistant_content, speaker=s.assistant_name,
+                                  engine=f"Claude · {model}")
                 self._record_usage(model, message.usage)
                 for b in assistant_content:
                     if b.get("type") == "text" and b.get("text"):

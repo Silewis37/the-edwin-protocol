@@ -166,7 +166,12 @@ function onEvent(m) {
       document.dispatchEvent(new CustomEvent("local_pull", { detail: m }));
       if (m.done) toast(m.error ? "Model download failed" : "Model downloaded", m.error ? `${m.model}: ${m.status}` : m.model, m.error ? "high" : "normal");
       break;
-    case "model": $("#chip-model").textContent = m.name; S.modelOverride = true; break;
+    case "model": {
+      $("#chip-model").textContent = m.name; S.modelOverride = true;
+      const t = S.turns[m.turn] || (startTurn(m.turn), S.turns[m.turn]);
+      engineBadge(t.el, m.name);
+      break;
+    }
     case "update": if (m.phase === "started") showUpdating({ from: m.from }); break;
     case "audio_devices":
       // Windows' default devices changed (Audio devices plugin): follow them if Edwin uses "Default" here
@@ -182,6 +187,15 @@ function addUser(text, speaker, source) {
   const who = h("div", { class: "who" }, speaker || "You", source === "voice" ? h("span", {}, "· spoken") : null);
   const el = h("div", { class: "msg user" }, who, h("div", { class: "body", html: md(text) }));
   $("#messages").append(el); scrollThread();
+}
+// which AI wrote this reply: "Local · qwen3.5:9b" or "Claude · claude-sonnet-…"
+function engineBadge(el, name) {
+  if (!el || !name) return;
+  const who = el.querySelector(".who");
+  who.querySelector(".engine")?.remove();
+  const local = name.startsWith("Local");
+  const label = local ? name : name.replace(/^Claude · claude-/, "Claude · ").replace(/-\d{8}$/, "");
+  who.append(h("span", { class: `engine ${local ? "local" : "claude"}`, title: local ? "Answered by your local model through Ollama" : "Answered by Claude (Anthropic's cloud)" }, label));
 }
 function startTurn(id) {
   const tools = h("div", { class: "tools" });
@@ -277,9 +291,10 @@ async function loadHistory() {
       if (m.role === "user") addUser(m.text.replace(/^\[[^\]]{1,40}\]\s*/, ""), m.speaker);
       else {
         const prev = $("#messages").lastElementChild;
-        if (prev?.classList.contains("edwin")) { prev.querySelector(".body").insertAdjacentHTML("beforeend", md(m.text)); continue; }
+        if (prev?.classList.contains("edwin")) { prev.querySelector(".body").insertAdjacentHTML("beforeend", md(m.text)); if (m.engine && !prev.querySelector(".engine")) engineBadge(prev, m.engine); continue; }
         const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, S.state?.settings?.assistant_name || "Edwin"), h("div", { class: "body", html: md(m.text) }));
         $("#messages").append(el);
+        if (m.engine) engineBadge(el, m.engine);
       }
     }
     const sess = (S.state?.sessions || []).find((s) => s.id === S.session);
@@ -710,6 +725,7 @@ function wireUI() {
   $("#confirm-yes").onclick = () => answerConfirm(true);
   $("#confirm-no").onclick = () => answerConfirm(false);
   $("#btn-settings").onclick = () => openSettings(ctx);
+  document.addEventListener("edwin-open-settings", (ev) => openSettings(ctx, ev.detail));
   $("#settings-close").onclick = () => { $("#settings").hidden = true; refreshState(); };
   $("#btn-sessions").onclick = openSessions;
   $$("[data-close]").forEach((b) => b.onclick = () => b.closest(".sheet").hidden = true);

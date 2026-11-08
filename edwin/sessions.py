@@ -49,19 +49,30 @@ class Sessions:
             "SELECT role, content FROM messages WHERE session_id=? AND archived=0 ORDER BY id", (sid,))
         return [{"role": r["role"], "content": json.loads(r["content"])} for r in rows]
 
+    def _ensure_engine(self) -> None:
+        """messages.engine: which AI wrote an assistant message (e.g. 'Claude · claude-sonnet-4-5', 'Local · qwen3.5:9b')."""
+        if getattr(self, "_engine_col", False):
+            return
+        cols = {r["name"] for r in self.db.query("PRAGMA table_info(messages)")}
+        if "engine" not in cols:
+            self.db.execute("ALTER TABLE messages ADD COLUMN engine TEXT DEFAULT ''")
+        self._engine_col = True
+
     def load_with_ids(self, sid: str) -> list[dict]:
+        self._ensure_engine()
         rows = self.db.query(
-            "SELECT id, role, content, speaker, created FROM messages WHERE session_id=? AND archived=0 ORDER BY id",
+            "SELECT id, role, content, speaker, created, engine FROM messages WHERE session_id=? AND archived=0 ORDER BY id",
             (sid,))
         for r in rows:
             r["content"] = json.loads(r["content"])
         return rows
 
-    def append(self, sid: str, role: str, content: Any, speaker: str = "") -> None:
+    def append(self, sid: str, role: str, content: Any, speaker: str = "", engine: str = "") -> None:
         self.ensure(sid)
         now = time.time()
-        self.db.insert("INSERT INTO messages(session_id,role,content,speaker,created) VALUES(?,?,?,?,?)",
-                       (sid, role, json.dumps(content, default=str), speaker, now))
+        self._ensure_engine()
+        self.db.insert("INSERT INTO messages(session_id,role,content,speaker,created,engine) VALUES(?,?,?,?,?,?)",
+                       (sid, role, json.dumps(content, default=str), speaker, now, engine))
         self.db.execute("UPDATE sessions SET updated=? WHERE id=?", (now, sid))
 
     def clear(self, sid: str) -> None:

@@ -877,11 +877,78 @@ function browserVoiceField() {
 }
 
 // ── Local AI (Ollama) ───────────────────────────────────────────
+// ── live monitor: Ollama status, loaded models, requests, logs ─────────────
+function monitorBox() {
+  const box = h("section", { class: "llm-mon" });
+  const head = h("div", { class: "mon-head" });
+  const models = h("div", { class: "mon-models" });
+  const reqs = h("table", { class: "mon-reqs" });
+  const elog = h("pre", { class: "mon-log" });
+  const slog = h("pre", { class: "mon-log" });
+  const slogNote = h("p", { class: "tiny" });
+  let follow = true;
+  box.append(h("h3", {}, "AI engine monitor ", h("span", { class: "tiny" }, "· live")), head, models,
+    h("h4", {}, "Requests Edwin sent to Ollama"), h("div", { class: "mon-scroll" }, reqs),
+    h("details", { open: true }, h("summary", {}, "Ollama server log"), slogNote, slog),
+    h("details", {}, h("summary", {}, "Edwin's local-AI log"), elog));
+  const fmtT = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const fill = (pre, lines) => {
+    const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = (lines || []).join("\n") || "(nothing yet)";
+    if (atEnd || follow) pre.scrollTop = pre.scrollHeight;
+  };
+  async function tick() {
+    if (!box.isConnected) return;
+    let d;
+    try { d = await api("/api/local/monitor"); } catch { setTimeout(tick, 5000); return; }
+    const st = d.status || {};
+    const mode = { off: "Off — Claude only", helpers: "Helpers", smart: "Smart", fallback: "Fallback", local: "Local only" }[d.mode] || d.mode;
+    head.innerHTML = "";
+    head.append(
+      h("span", { class: `mon-pill ${st.ok ? "ok" : "bad"}` }, st.ok ? `● Ollama ${st.version} online` : "● Ollama unreachable"),
+      h("span", { class: "mon-pill" }, `Mode: ${mode}`),
+      h("span", { class: "mon-pill" }, `Main: ${d.model || "—"}`),
+      h("span", { class: "mon-pill" }, `Helper: ${d.helper || "—"}`),
+      d.avg_tok_s ? h("span", { class: "mon-pill" }, `${d.avg_tok_s} tokens/s`) : "",
+      h("span", { class: `mon-pill ${d.mode === "local" && d.claude_used_today ? "bad" : ""}`, title: "Replies and chores that went to Claude today" }, `Claude calls today: ${d.claude_used_today}`),
+      d.errors ? h("span", { class: "mon-pill bad" }, `${d.errors} recent errors`) : "");
+    if (!st.ok) head.append(h("p", { class: "tiny" }, st.error || ""));
+    models.innerHTML = "";
+    models.append(h("span", { class: "tiny" }, d.running.length ? "Loaded in memory now:" : "No model loaded right now (it loads on the next request, which takes a few seconds)."));
+    for (const m of d.running) {
+      const where = m.gpu_pct >= 99 ? "100% GPU" : m.gpu_pct <= 0 ? "CPU only (slow)" : `${m.gpu_pct}% GPU / ${100 - m.gpu_pct}% CPU`;
+      models.append(h("div", { class: "mon-model" }, h("b", {}, m.name), ` ${m.params || ""} ${m.quant || ""} · ${m.size_gb} GB · `,
+        h("span", { class: m.gpu_pct >= 99 ? "" : "warn" }, where), m.ctx ? ` · context ${m.ctx}` : "",
+        m.until ? ` · unloads ${new Date(m.until).getFullYear() > 2100 ? "never" : new Date(m.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""));
+    }
+    reqs.innerHTML = "";
+    reqs.append(h("tr", {}, ...["Time", "Model", "For", "Status", "Wait", "Total", "Tokens in→out", "Speed", "Tools called"].map((x) => h("th", {}, x))));
+    for (const r of d.requests) {
+      reqs.append(h("tr", { class: r.status }, h("td", {}, fmtT(r.ts)), h("td", {}, r.model), h("td", {}, r.purpose),
+        h("td", { title: r.error || "" }, r.status === "error" ? `✗ ${String(r.error || "").slice(0, 60)}` : r.status === "running" ? "…" : "✓"),
+        h("td", {}, r.first_token != null ? `${r.first_token}s` : ""), h("td", {}, r.secs != null ? `${r.secs}s` : ""),
+        h("td", {}, r.prompt_tokens != null ? `${r.prompt_tokens}→${r.output_tokens}` : ""),
+        h("td", {}, r.tok_s ? `${r.tok_s}/s` : ""), h("td", {}, (r.tool_calls || []).join(", "))));
+    }
+    if (!d.requests.length) reqs.append(h("tr", {}, h("td", { colspan: 9, class: "tiny" }, "No requests yet. Ask Edwin something.")));
+    fill(elog, d.edwin_log);
+    const sl = d.server_log || {};
+    slogNote.textContent = sl.available ? `From ${sl.source}` : (sl.hint || "");
+    slog.hidden = !sl.available;
+    if (sl.available) fill(slog, sl.lines);
+    follow = false;
+    setTimeout(tick, 3000);
+  }
+  setTimeout(tick, 0);          // after the box is on the page
+  return box;
+}
+
 async function localAI(el, st) {
   el.append(...head("Local AI", "Run Edwin on your own hardware with Ollama. Everyday requests stay on your machine for free; Claude does the heavy lifting when it's needed."));
   const info = await api("/api/local").catch((e) => ({ ok: false, error: e.message, catalog: [] }));
   const installed = new Set((info.models || []).map((m) => m.name));
   const has = (tag) => installed.has(tag) || installed.has(tag + ":latest") || [...installed].some((n) => n === tag || n.startsWith(tag + "-"));
+  el.append(monitorBox());
   el.append(info.ok
     ? h("p", { class: "tiny" }, `✓ Connected to Ollama ${info.version} at ${info.url} — ${info.models.length} model${info.models.length === 1 ? "" : "s"} installed${info.loaded?.length ? ` · loaded now: ${info.loaded.join(", ")}` : ""}.`)
     : h("div", { class: "setup" }, h("b", {}, "Ollama isn't reachable"), h("p", { class: "tiny" }, info.error || ""),

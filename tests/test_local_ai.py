@@ -18,6 +18,7 @@ from edwin.local_llm import is_heavy, recommend, select_tools  # noqa: E402
 
 SCRIPT: list = []          # queued replies from the fake model: ("text", "...") | ("tool", name, args)
 SEEN: list = []            # tool names offered per chat call
+SYSTEMS: list = []         # system prompts sent to the local model
 
 
 def ollama(request: httpx.Request) -> httpx.Response:
@@ -27,13 +28,16 @@ def ollama(request: httpx.Request) -> httpx.Response:
     if p == "/api/tags":
         return httpx.Response(200, json={"models": [{"name": "qwen3:30b", "size": 19e9, "details": {"parameter_size": "30.5B"}}]})
     if p == "/api/ps":
-        return httpx.Response(200, json={"models": []})
+        return httpx.Response(200, json={"models": [{"name": "qwen3:30b", "size": 20e9, "size_vram": 15e9,
+                                                     "context_length": 16384, "expires_at": "2026-11-07T23:30:00-05:00",
+                                                     "details": {"parameter_size": "30.5B", "quantization_level": "Q4_K_M"}}]})
     if p == "/api/show":
         return httpx.Response(200, json={"capabilities": ["completion", "tools", "thinking"]})
     if p == "/api/chat":
         body = json.loads(request.content)
         assert body.get("think") is False, "thinking should be off by default"
         SEEN.append([t["function"]["name"] for t in body.get("tools") or []])
+        SYSTEMS.append(body["messages"][0]["content"] if body["messages"][0]["role"] == "system" else "")
         kind = SCRIPT.pop(0) if SCRIPT else ("text", "ok")
         if kind[0] == "text":
             words = kind[1].split(" ")
@@ -41,7 +45,8 @@ def ollama(request: httpx.Request) -> httpx.Response:
                      for i, w in enumerate(words)]
         else:
             lines = [{"message": {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": kind[1], "arguments": kind[2]}}]}, "done": False}]
-        lines.append({"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 900, "eval_count": 40})
+        lines.append({"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 900, "eval_count": 40,
+                      "eval_duration": 2_000_000_000, "prompt_eval_duration": 500_000_000, "load_duration": 100_000_000})
         return httpx.Response(200, content="\n".join(json.dumps(x) for x in lines).encode())
     if p == "/html/":
         return httpx.Response(200, text='<a class="result__a" href="https://example.com/a">Result A</a> <a class="result__snippet">Snippet A</a>')
@@ -142,6 +147,28 @@ async def main():
     # 7) helper chores use the local model
     SCRIPT[:] = [("text", "Morning plans")]
     assert await e.agent.quick("title?") == "Morning plans"
+
+    # 8) honest identity: the local model is told it's the local model, not Claude
+    sysmsg = SYSTEMS[-2]
+    assert "powered by Claude" not in sysmsg and "qwen3:30b" in sysmsg and "NOT Claude" in sysmsg \
+        and "local only (Claude is never used)" in sysmsg, sysmsg[:400]
+    # every reply is labelled with the engine that wrote it (stored, and sent live)
+    msgs = e.db.query("SELECT engine FROM messages WHERE session_id='s6' AND role='assistant'")
+    assert msgs and all(m["engine"] == "Local · qwen3:30b" for m in msgs), msgs
+    assert any(ev.get("type") == "model" and ev.get("engine") == "local" for ev in e.hub.events)
+    from edwin import server
+    server.edwin = e
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app, client=("127.0.0.1", 1)),
+                                 base_url="http://127.0.0.1:8750") as cl:
+        hist = (await cl.get("/api/sessions/s6/messages")).json()["messages"]
+        assert hist[-1]["engine"] == "Local · qwen3:30b"
+        mon = (await cl.get("/api/local/monitor")).json()
+    assert mon["status"]["ok"] and mon["mode"] == "local" and mon["running"][0]["gpu_pct"] == 75
+    r0 = mon["requests"][0]
+    assert r0["status"] == "ok" and r0["purpose"] == "helper" and r0["tok_s"] == 20.0 and r0["prompt_tokens"] == 900
+    assert any(r.get("tool_calls") == ["web_search"] for r in mon["requests"])
+    assert any("ollama qwen3:30b" in ln for ln in mon["edwin_log"]), mon["edwin_log"][-3:]
+    assert "server_log" in mon and mon["avg_tok_s"] == 20.0
     print("local AI: all checks passed")
 
 asyncio.run(main())

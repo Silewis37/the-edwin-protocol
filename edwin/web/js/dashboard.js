@@ -65,7 +65,9 @@ function systems(d) {
   const ul = $("#systems-list");
   ul.innerHTML = "";
   for (const s of d.systems) {
-    ul.append(h("li", { class: `sys ${s.level}` },
+    const tab = { ai: "local", local: "local", voice: "voice", phone: "integrations", integrations: "integrations", remote: "general", computers: "computers" }[s.id];
+    ul.append(h("li", { class: `sys ${s.level}${tab ? " clickable" : ""}`, title: tab ? "Open details" : "",
+      onclick: tab ? () => document.dispatchEvent(new CustomEvent("edwin-open-settings", { detail: tab })) : null },
       h("span", { class: "sys-ico", html: `<svg viewBox="0 0 24 24">${ICONS[s.id] || ICONS.ai}</svg>` }),
       h("span", { class: "sys-name" }, s.name), h("span", { class: "sys-dot", title: s.level }),
       h("span", { class: "sys-detail" }, s.detail)));

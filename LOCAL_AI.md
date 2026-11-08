@@ -147,3 +147,15 @@ A loaded model holds its memory until Edwin has been idle for the keep-alive tim
 ---
 
 *Model picks were checked against the Ollama library in October 2026. New models arrive often; `edwin ollama recommend` (run on the machine with Ollama) and the Settings → Local AI list are kept up to date with Edwin's updates.*
+
+## Is it really running locally? (AI engine monitor)
+
+- **Every reply is labelled** with the AI that wrote it: a green **Local · qwen3.5:9b** badge, or a blue **Claude · …** badge. Old replies keep their label.
+- **Settings → Local AI → AI engine monitor**, or click **AI core** / **Local AI** in the Systems panel. It refreshes every 3 seconds and shows:
+  - whether Ollama is online, plus the mode, main and helper models, average speed, and **Claude calls today** (it should stay at 0 in Local only mode);
+  - the model loaded in memory and how much of it is on the **GPU vs CPU**. Anything below 100% GPU means part of the model runs on the processor, which is much slower. Choose a smaller model or a shorter context window;
+  - every request Edwin sent to Ollama: time to first word, total time, tokens in and out, tokens per second, and the tools the model called;
+  - **Ollama's own server log.** Edwin reads it from `%LOCALAPPDATA%\Ollama\server.log` (Windows), `~/.ollama/logs/server.log` (macOS) or `journalctl -u ollama` (Linux). On Ubuntu, let Edwin's user read the journal once: `sudo usermod -aG systemd-journal $USER`, then restart Edwin. If Ollama runs on another machine, the card says where to look;
+  - Edwin's own local-AI log.
+- If you ask a local model "what are you?", it now answers truthfully with its own name. Earlier versions told it "you are powered by Claude", so it repeated that.
+- **Guest voice:** if the top bar shows *Guest voice*, Edwin didn't recognise your voice and treats you as a guest, who gets only a few tools. Train your voice in People & voices.
