@@ -317,6 +317,41 @@ class Edwin:
         self.db.kv_set("inbox", box[-20:])
 
     # ── context for every turn ──────────────────────────────────────
+    def apply_settings(self, changes: dict) -> None:
+        """Save settings (HUD or voice). Renaming the assistant renames the wake word (unless it was customised)
+        and the desktop shortcuts."""
+        from .config import update_settings
+        from .names import app_name, split_names
+        s = self.settings
+        old_name, old_app = s.assistant_name, s.app_name
+        changes = dict(changes)
+        if changes.get("assistant_name") and "wake_word" not in changes:
+            ws = split_names(s.wake_word)
+            if not ws or ws[0].lower() == (old_name or "").lower():
+                changes["wake_word"] = ", ".join([changes["assistant_name"].strip()] + ws[1:])
+        update_settings(changes)
+        self.on_settings_changed()
+        if (s.assistant_name, s.app_name) != (old_name, old_app):
+            from . import shortcuts
+            try:
+                asyncio.get_running_loop().run_in_executor(None, shortcuts.rename, old_app or old_name or "Edwin",
+                                                           app_name(s))
+            except RuntimeError:
+                pass
+
+    # ── names ──
+    def wake_names(self) -> list[str]:
+        from .names import wake_names
+        return wake_names(self.settings, list(self.people.assistant_names().values()))
+
+    def name_for(self, person: Person | None) -> str:
+        """What this person calls the assistant (their own name for him, or the usual one)."""
+        if person is not None and person.id is not None:
+            own = self.people.assistant_names().get(person.id)
+            if own:
+                return own
+        return self.settings.assistant_name or "Edwin"
+
     def dynamic_context(self, person: Person, session_id: str) -> str:
         from . import prompts
         mem = []
@@ -361,6 +396,11 @@ class Edwin:
         rules = self.access.context(person)
         if rules:
             extra.append(rules)
+        own = self.name_for(person)
+        if own != (self.settings.assistant_name or "Edwin"):
+            extra.append(f"# Your name with {person.name}\n{person.name} calls you {own}. With {person.name} you ARE "
+                         f"{own}: introduce yourself, sign off and refer to yourself as {own}, never as "
+                         f"{self.settings.assistant_name}.")
         presence = self.presence.summary() if self.access.can_see(person, "location") else []
         trackers = latest_metrics(self.db)[:12] if self.access.can_see(person, "reminders") else []
         jobs = self.scheduler.upcoming(6) if self.access.can_see(person, "reminders") else []

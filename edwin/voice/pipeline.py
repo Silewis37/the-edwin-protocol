@@ -35,12 +35,15 @@ UPDATE_PROTOCOL = re.compile(r"^(please\s+|ok(ay)?\s+)?((run|engage|initiate|exe
 ACKS = ["Yes, {h}?", "At your service, {h}.", "{H}?", "I'm listening.", "Go ahead, {h}."]
 
 
-def wake_match(text: str, wake: str) -> tuple[bool, str]:
-    """Is the wake word present? Returns (matched, text with the wake word removed)."""
-    variants = {wake.lower()}
-    if wake.lower() == "edwin":  # common mis-hearings
-        variants |= {"edwyn", "ed win", "erwin", "edwine"}
-    pat = r"\b(?:hey|okay|ok|hi|yo)?[\s,]*(" + "|".join(re.escape(v) for v in variants) + r")\b[\s,.!?]*"
+def wake_match(text: str, wake) -> tuple[bool, str]:
+    """Is a wake word present? `wake` is one name or a list (assistant name, extra wake words, people's own names
+    for him). Returns (matched, text with the wake word removed)."""
+    from ..names import split_names, variants as name_variants
+    names = split_names(wake) if isinstance(wake, str) else list(wake)
+    vs = sorted(name_variants(names), key=len, reverse=True)
+    if not vs:
+        return False, text
+    pat = r"\b(?:hey|okay|ok|hi|yo)?[\s,]*(" + "|".join(re.escape(v) for v in vs) + r")\b[\s,.!?]*"
     m = re.search(pat, text, re.I)
     if not m:
         return False, text
@@ -98,7 +101,7 @@ class VoicePipeline:
         fallback = None
         if client.speaker and time.time() - getattr(client, "speaker_ts", 0) < 120:
             fallback = e.people.resolve_typed(client.speaker)
-        names = [p["name"] for p in e.people.list()]
+        names = e.wake_names() + [p["name"] for p in e.people.list()]   # bias recognition towards these names
 
         async def do_stt() -> str:
             if text_hint:
@@ -195,7 +198,7 @@ class VoicePipeline:
             return   # browser speech recognition heard Edwin through the speakers
         if e.standby_on:
             if source == "voice" and mode != "ptt":
-                ok, rest = wake_match(text, s.wake_word)
+                ok, rest = wake_match(text, e.wake_names())
                 if ok and WAKE_UP.match(rest.strip(" ,.!?")):
                     await self.wake_from_standby(client)
                 return   # on standby: ignore everything else said in the room (no model call, no cost)
@@ -203,7 +206,7 @@ class VoicePipeline:
             await self.wake_from_standby(client, quiet=True)
         follow = time.time() < getattr(client, "follow_up_until", 0)
         # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
-        bare = wake_match(text, s.wake_word)[1] if source == "voice" else text
+        bare = wake_match(text, e.wake_names())[1] if source == "voice" else text
         if e.hub.pending_confirmations and len(bare) < 40:
             if YES.match(bare):
                 e.hub.resolve_confirm(None, True)
@@ -215,7 +218,7 @@ class VoicePipeline:
                 client.id in self.streams or e.agent.is_busy(client.session_id)):
             text, follow = bare, True
         if source == "voice" and mode == "wake" and not follow:
-            ok, rest = wake_match(text, s.wake_word)
+            ok, rest = wake_match(text, e.wake_names())
             if not ok:
                 if s.ambient_context:
                     self.ambient.append((time.time(), person.name, text))
@@ -229,13 +232,13 @@ class VoicePipeline:
                 await say(e, client.id, random.choice(ACKS).format(h=h, H=h.capitalize()))
                 return
         elif source == "voice" and mode == "wake" and follow:
-            _, text = wake_match(text, s.wake_word)
+            _, text = wake_match(text, e.wake_names())
 
         # ── instant intents (no model call) ─────────────────────────
         if STANDBY_ON.match(text.strip(" ,.!?")) and len(text) < 60:
             self.stop_speaking(client.id)
             h = person.honorific or (s.honorific if person.role == "owner" else person.name)
-            await say(e, client.id, f"Going into standby, {h}. Say “{s.wake_word}, wake up” when you need me.")
+            await say(e, client.id, f"Going into standby, {h}. Say “{e.name_for(person)}, wake up” when you need me.")
             e.set_standby(True)
             return
         if STOP.match(text) and len(text) < 40:

@@ -205,8 +205,7 @@ async def set_settings(request: Request):
     for k in list(changes):
         if k in SECRET_FIELDS and changes[k] in ("", None, True) and not changes.get(f"__clear_{k}"):
             changes.pop(k)
-    update_settings({k: v for k, v in changes.items() if not k.startswith("__")})
-    edwin.on_settings_changed()
+    edwin.apply_settings({k: v for k, v in changes.items() if not k.startswith("__")})
     return {"ok": True, "settings": edwin.settings.public_dict()}
 
 
@@ -274,6 +273,10 @@ async def people_add(request: Request):
     authed(request)
     b = await request.json()
     p = edwin.people.upsert(b["name"], b.get("role", "member"), b.get("honorific", ""), b.get("notes", ""))
+    if "assistant_name" in b:
+        edwin.people.set_assistant_name(p["id"], b["assistant_name"] or "")
+        p = edwin.people.get(p["id"])
+        edwin.hub.broadcast_nowait({"type": "people"})
     return {"ok": True, "person": {k: v for k, v in p.items() if k not in ("embedding", "samples")}}
 
 

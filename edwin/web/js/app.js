@@ -5,6 +5,7 @@ import { Mic, Player, BrowserSTT, chime } from "./audio.js";
 import { Reactor } from "./reactor.js";
 import { openSettings } from "./settings.js";
 import { setSpeaker, contactsChanged, showVerify } from "./people_ui.js";
+import { applyBrand } from "./brand.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
 
@@ -129,6 +130,7 @@ function onEvent(m) {
     case "turn_start": {
       if (!m.internal && m.text) addUser(m.text, m.speaker, m.source);
       if (!m.internal && m.speaker) setSpeaker(m.speaker, m.role);
+      S.nextAssistant = m.assistant || "";
       startTurn(m.turn);
       S.busy = true; setVisual();
       break;
@@ -204,7 +206,7 @@ function engineBadge(el, name) {
 function startTurn(id) {
   const tools = h("div", { class: "tools" });
   const body = h("div", { class: "body streaming" });
-  const name = S.state?.settings?.assistant_name || "Edwin";
+  const name = S.nextAssistant || S.state?.settings?.assistant_name || "Edwin";
   const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, name), tools, body);
   $("#messages").append(el);
   S.turns[id] = { el, body, tools, text: "", toolEls: new Map(), sources: new Map() };
@@ -296,7 +298,7 @@ async function loadHistory() {
       else {
         const prev = $("#messages").lastElementChild;
         if (prev?.classList.contains("edwin")) { prev.querySelector(".body").insertAdjacentHTML("beforeend", md(m.text)); if (m.engine && !prev.querySelector(".engine")) engineBadge(prev, m.engine); continue; }
-        const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, S.state?.settings?.assistant_name || "Edwin"), h("div", { class: "body", html: md(m.text) }));
+        const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, m.speaker || S.state?.settings?.assistant_name || "Edwin"), h("div", { class: "body", html: md(m.text) }));
         $("#messages").append(el);
         if (m.engine) engineBadge(el, m.engine);
       }
@@ -518,8 +520,7 @@ function answerConfirm(ok) { send({ type: "confirm", id: $("#confirm").dataset.i
 async function refreshState() {
   try { S.state = await api("/api/state"); } catch (e) { if (e.status === 401) return showLogin(); return; }
   const st = S.state;
-  $("#brand-name").textContent = st.settings.assistant_name;
-  document.title = st.settings.assistant_name;
+  applyBrand(st.settings);
   if (st.settings.local_mode === "local" && st.settings.local_model) $("#chip-model").textContent = `Local · ${st.settings.local_model}`;
   else $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
   $("#chip-privacy").hidden = !st.privacy;

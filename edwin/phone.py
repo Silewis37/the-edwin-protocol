@@ -649,12 +649,14 @@ class Phone:
         h = owner.honorific or s.honorific
         if c.kind in ("owner", "person"):
             first = (c.name or "").split()[0] if c.kind == "person" else h
+            me = self.edwin.name_for(self.edwin.people.as_person(self.edwin.people.get(c.person_id))
+                                     if c.kind == "person" and c.person_id else owner)
             if c.direction == "inbound" and not c.verified:
                 if c.verify in ("voice", "voice_or_pin"):
-                    await line.say(f"{s.assistant_name} here. To confirm it's you, please say a sentence or two, "
+                    await line.say(f"{me} here. To confirm it's you, please say a sentence or two, "
                                    "for example what you'd like help with.")
                 else:
-                    await line.say(f"{s.assistant_name} here. Please say or key in your PIN.")
+                    await line.say(f"{me} here. Please say or key in your PIN.")
             elif c.kind == "person" and not c.opener:
                 from .prompts import greeting_for
                 await line.say(f"{greeting_for(self.edwin.now().hour)}, {first}. What can I do for you?")

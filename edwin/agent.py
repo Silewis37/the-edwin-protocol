@@ -146,6 +146,7 @@ class Agent:
             msg = ("I can't reach my language model yet — no Anthropic API key is configured. "
                    "Open Settings and paste your key, or set ANTHROPIC_API_KEY in the .env file.")
             await hub.emit({"type": "turn_start", "turn": turn_id, "text": text, "speaker": person.name,
+                            "assistant": e.name_for(person),
                             "source": source}, session_id=sid)
             await hub.emit({"type": "delta", "turn": turn_id, "text": msg}, session_id=sid)
             if on_text:
@@ -173,6 +174,7 @@ class Agent:
         e.sessions.append(sid, "user", content, speaker=person.name)
         if not internal:
             await hub.emit({"type": "turn_start", "turn": turn_id, "text": text, "speaker": person.name,
+                            "assistant": e.name_for(person),
                             "source": source, "role": person.role}, session_id=sid)
         else:
             await hub.emit({"type": "turn_start", "turn": turn_id, "text": "", "internal": True,
@@ -225,7 +227,7 @@ class Agent:
                     raise
                 assistant_content = [_dump_block(b) for b in message.content]
                 history.append({"role": "assistant", "content": assistant_content})
-                e.sessions.append(sid, "assistant", assistant_content, speaker=s.assistant_name,
+                e.sessions.append(sid, "assistant", assistant_content, speaker=e.name_for(person),
                                   engine=f"Claude · {model}")
                 self._record_usage(model, message.usage)
                 for b in assistant_content:

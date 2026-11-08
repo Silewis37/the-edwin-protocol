@@ -49,6 +49,7 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 - Natural neural voices, starts talking in about a second
 - Meeting mode (transcript → summary and action items) and dictation
 - Clap twice to wake him from standby
+- **Call him anything**: Jarvis, Friday, Orion… Each person can even have their own name for him
 
 </td>
 <td width="33%" valign="top">

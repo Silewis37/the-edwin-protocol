@@ -115,7 +115,7 @@ class Scheduler:
                     if prof and prof.get("reminder_calls") and prof.get("phones"):
                         try:
                             first = pr.name.split()[0]
-                            await e.phone.call_person(pr.id, f"Hi {first}, it's {e.settings.assistant_name} with a "
+                            await e.phone.call_person(pr.id, f"Hi {first}, it's {e.name_for(pr)} with a "
                                                              f"reminder: {text}.", reason=text)
                             called = True
                         except Exception as ex:

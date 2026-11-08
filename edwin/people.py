@@ -31,8 +31,29 @@ class People:
         r = self.db.one("SELECT COUNT(*) n FROM people")
         return r["n"] if r else 0
 
+    def _ensure_name_col(self) -> None:
+        if getattr(self, "_name_col", False):
+            return
+        cols = {r["name"] for r in self.db.query("PRAGMA table_info(people)")}
+        if "assistant_name" not in cols:
+            self.db.execute("ALTER TABLE people ADD COLUMN assistant_name TEXT DEFAULT ''")
+        self._name_col = True
+
+    def set_assistant_name(self, name_or_id, assistant_name: str) -> None:
+        """What this person calls the assistant ("" = the usual name)."""
+        self._ensure_name_col()
+        row = self.get(name_or_id)
+        if row:
+            self.db.execute("UPDATE people SET assistant_name=? WHERE id=?", ((assistant_name or "").strip()[:40], row["id"]))
+
+    def assistant_names(self) -> dict[int, str]:
+        self._ensure_name_col()
+        return {r["id"]: r["assistant_name"] for r in
+                self.db.query("SELECT id, assistant_name FROM people WHERE assistant_name != ''")}
+
     def list(self) -> list[dict]:
-        rows = self.db.query("SELECT id,name,role,honorific,notes,sample_count,last_seen,created FROM people ORDER BY "
+        self._ensure_name_col()
+        rows = self.db.query("SELECT id,name,role,honorific,notes,sample_count,last_seen,created,assistant_name FROM people ORDER BY "
                              "CASE role WHEN 'owner' THEN 0 WHEN 'member' THEN 1 ELSE 2 END, name")
         return rows
 

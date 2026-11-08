@@ -636,7 +636,7 @@ class LocalAI:
             if not content:
                 content = [{"type": "text", "text": "(no reply)"}]
             history.append({"role": "assistant", "content": content})
-            e.sessions.append(sid, "assistant", content, speaker=s.assistant_name, engine=f"Local · {model}")
+            e.sessions.append(sid, "assistant", content, speaker=e.name_for(person), engine=f"Local · {model}")
             if not uses:
                 break
             results = []

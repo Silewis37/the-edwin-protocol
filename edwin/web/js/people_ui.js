@@ -1,6 +1,7 @@
 // Contacts panel (follows who's speaking; hidden for unknown voices) and the vault verification pop-up
 // (webcam face check or PIN) that Edwin opens when someone asks him to fill a password.
 import { $, h, api, toast } from "./ui.js";
+import { assistantName } from "./brand.js";
 
 let current = null;       // {name, role}
 let pending = null;
@@ -28,7 +29,7 @@ async function refreshContacts() {
     const s = q.value.trim().toLowerCase();
     const rows = d.contacts.filter((c) => !s || [c.name, c.nickname, c.relation, c.company, ...c.phones, ...c.emails].join(" ").toLowerCase().includes(s));
     list.innerHTML = "";
-    if (!rows.length) list.append(h("li", { class: "empty" }, d.contacts.length ? "No match." : `No contacts yet. Say “Edwin, add Mom, 919 555 0110”.`));
+    if (!rows.length) list.append(h("li", { class: "empty" }, d.contacts.length ? "No match." : `No contacts yet. Say “${assistantName()}, add Mom, 919 555 0110”.`));
     for (const c of rows.slice(0, 40)) {
       const more = h("div", { class: "ct-more", hidden: true },
         ...c.phones.map((p) => h("a", { href: `tel:${p}` }, `☎ ${p}`)), ...c.emails.map((e) => h("a", { href: `mailto:${e}` }, `✉ ${e}`)),

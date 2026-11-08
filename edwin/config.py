@@ -40,7 +40,8 @@ SECRET_FIELDS = {
 @dataclass
 class Settings:
     # ── Identity ────────────────────────────────────────────────────
-    assistant_name: str = "Edwin"
+    assistant_name: str = "Edwin"               # what the assistant is called (voice, HUD, phone, wake word)
+    app_name: str = ""                          # the software's name in the title bar, tray and shortcuts ("" = same)
     owner_name: str = ""
     honorific: str = "sir"            # how Edwin addresses the owner ("sir", "ma'am", a name…)
     personality: str = "jarvis"       # jarvis | concise | warm

@@ -20,6 +20,23 @@ COLORS = {"ok": (143, 227, 255), "starting": (255, 181, 71), "down": (255, 90, 7
           "standby": (70, 110, 150)}
 
 
+
+_NAME = {"v": "Edwin", "t": 0.0}
+
+
+def nm() -> str:
+    """The software's name (Settings → General), re-read at most every 10 s."""
+    import time as _t
+    if _t.time() - _NAME["t"] > 10:
+        try:
+            from .config import load_settings
+            from .names import app_name
+            _NAME["v"] = app_name(load_settings())
+        except Exception:
+            pass
+        _NAME["t"] = _t.time()
+    return _NAME["v"]
+
 def make_icon(state: str, size: int = 64):
     """Arc-reactor icon. Small sizes are drawn large and scaled down so the rings stay smooth."""
     from PIL import Image
@@ -133,22 +150,22 @@ class Watchdog:
                 self.restarts = [t for t in self.restarts if now - t < 600] + [now]
                 if len(self.restarts) == 3 and not self.safe_mode:
                     self.safe_mode = True
-                    self.notify("Edwin is in safe mode", "He crashed 3 times, so he was restarted with voice "
+                    self.notify(f"{nm()} is in safe mode", "He crashed 3 times, so he was restarted with voice "
                                 "engines, Bluetooth and his browser switched off. Your browser's speech recognition "
                                 "still works. Send data\\crash.log to get it fixed.")
                 if len(self.restarts) > 6:
                     self.state, self.detail = "down", "keeps crashing — open the log"
                     if len(self.restarts) == 7:
-                        self.notify("Edwin keeps stopping", "He crashed 5 times in 10 minutes. Right-click the tray "
+                        self.notify(f"{nm()} keeps stopping", "He crashed 5 times in 10 minutes. Right-click the tray "
                                                            "icon → View log, or run Start-Edwin (debug).bat.")
                     return
                 if crashed:
                     code = self.proc.returncode
                     if code == 3:   # asked to restart (update finished)
                         self.restarts.pop()
-                        self.notify("Edwin updated", "Restarting with the new version.")
+                        self.notify(f"{nm()} updated", "Restarting with the new version.")
                     else:
-                        self.notify("Edwin restarted", f"He stopped unexpectedly (code {code}) and was restarted.")
+                        self.notify(f"{nm()} restarted", f"He stopped unexpectedly (code {code}) and was restarted.")
                 self.proc = None
                 self.start_server()
                 self.state, self.detail = "starting", "restarting…" if crashed else "starting…"
@@ -277,17 +294,17 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
         where = (" — SAFE MODE" if wd.safe_mode else "") if manage else f" ({url})"
         extra = f" · ${wd.cost:.2f} today" if wd.state == "ok" else ""
         mic = (" · mics muted" if wd.privacy else "") + (" · on standby" if wd.standby else "")
-        return f"Edwin{where} — {wd.detail or wd.state}{extra}{mic}"[:127]
+        return f"{nm()}{where} — {wd.detail or wd.state}{extra}{mic}"[:127]
 
     menu = pystray.Menu(
         pystray.MenuItem(lambda _i: title(), None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Open Edwin", open_edwin, default=True),
+        pystray.MenuItem(lambda _i: f"Open {nm()}", open_edwin, default=True),
         pystray.MenuItem("Standby", lambda i, it: threading.Thread(target=wd.set_standby, args=(not wd.standby,), daemon=True).start(),
                          checked=lambda _i: wd.standby),
         pystray.MenuItem("Mute all microphones (privacy)", lambda i, it: wd.set_privacy(not wd.privacy),
                          checked=lambda _i: wd.privacy),
-        pystray.MenuItem("Restart Edwin", lambda i, it: threading.Thread(target=wd.restart_server, daemon=True).start(),
+        pystray.MenuItem(lambda _i: f"Restart {nm()}", lambda i, it: threading.Thread(target=wd.restart_server, daemon=True).start(),
                          visible=manage),
         pystray.MenuItem("View log", view_log, visible=manage),
         pystray.MenuItem("Leave safe mode", lambda i, it: (setattr(wd, "safe_mode", False), wd.restarts.clear(),
@@ -296,9 +313,9 @@ def run_tray(server_url: str | None = None, token: str | None = None, open_windo
         pystray.MenuItem("Start at login", lambda i, it: _autostart_set(not _autostart_get()),
                          checked=lambda _i: _autostart_get(), visible=manage and os.name == "nt"),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit Edwin" if manage else "Close monitor", quit_all),
+        pystray.MenuItem(lambda _i: f"Quit {nm()}" if manage else "Close monitor", quit_all),
     )
-    icon = pystray.Icon("Edwin", make_icon("starting"), "Edwin — starting…", menu)
+    icon = pystray.Icon("Edwin", make_icon("starting"), f"{nm()} — starting…", menu)
     icon_ref["icon"] = icon
     last = {"state": None}
 

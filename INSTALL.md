@@ -455,6 +455,13 @@ Try first with **Environment: sandbox** and Development keys if you want to see 
 
 ## 12. Talk to Edwin from anywhere
 
+### Name your assistant
+Call him anything: Jarvis, Friday, Edith, Orion… In **Settings → General**:
+- **Assistant name** is what he answers to and calls himself. The HUD, phone greetings and wake word all follow it. Extra wake words go in **Settings → Voice → Wake words** (comma-separated).
+- **Software name** (optional) shows in the window title, tray icon and desktop shortcut.
+- **Each person can have their own name for him:** People & voices → *Calls the assistant*. If Jess calls him Friday, he answers to "Friday" and is Friday with her, including on the phone.
+- By voice: "Change your name to Jarvis" · "Jess calls you Friday".
+
 ### Contacts and passwords
 - **Contacts:** each person has their own list (Settings → Contacts, or by voice). Edwin shows and uses only the list of whoever he recognises, and none for unknown voices.
 - **Passwords:** Settings → Passwords. Set a vault PIN, enroll your face (webcam or photos), import from Chrome or Edge, and pick how each computer confirms it's you (Windows Hello on the laptop, webcam face check on the desktop). Then click a sign-in box and say "Edwin, log me in to Netflix". Edwin's AI never sees the passwords. Full guide: `edwin/data/guides/passwords.md`.

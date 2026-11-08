@@ -56,13 +56,13 @@ class STT:
 
     def transcribe(self, audio: np.ndarray, hint_words: list[str] | None = None) -> str:
         model = self._load()
-        prompt = ", ".join(["Edwin"] + (hint_words or [])) + "."
+        prompt = ", ".join(hint_words or ["Edwin"]) + "."
         lang = "en" if self.settings.whisper_model.endswith(".en") else None
         segments, _info = model.transcribe(audio, language=lang, beam_size=1, best_of=1, temperature=0.0,
                                            initial_prompt=prompt, condition_on_previous_text=False,
                                            vad_filter=True, vad_parameters={"min_silence_duration_ms": 400})
         text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
         # Whisper hallucinations on silence/noise
-        if text.lower().strip(" .!") in {"", "you", "thank you", "thanks for watching", "bye", "edwin."}:
-            return "" if text.lower().strip(" .!") != "edwin" else "Edwin"
+        if text.lower().strip(" .!") in {"", "you", "thank you", "thanks for watching", "bye"}:
+            return ""
         return text

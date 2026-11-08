@@ -109,7 +109,9 @@ function general(el, st) {
       { help: "Two quick claps (about half a second apart). Needs the microphone on. Three or more claps, music and typing are ignored. If it misses claps, raise Listening sensitivity in Voice; if it wakes by itself, lower it." })),
     h("h3", {}, "Identity"),
     fields(
-      field("assistant_name", "Assistant name"), field("owner_name", "Your name"),
+      field("assistant_name", "Assistant name", "text", { help: "Jarvis, Friday, Orion… He answers to it, uses it, and the whole HUD follows. The wake word changes with it." }),
+      field("app_name", "Software name (optional)", "text", { placeholder: "Same as the assistant", help: "Shown in the window title, tray icon and desktop shortcut." }),
+      field("owner_name", "Your name"),
       field("honorific", "How Edwin addresses you", "text", { placeholder: "sir", help: "sir, ma'am, boss, your first name…" }),
       field("personality", "Personality", "select", { options: [["jarvis", "Composed British butler (default)"], ["concise", "Concise"], ["warm", "Warmer"]] }),
     ),
@@ -393,7 +395,7 @@ function voice(el, st) {
       field("stt_provider", "Speech recognition", "select", { options: [["whisper", "Whisper on the Edwin machine (private, accurate)"], ["browser", "The browser's built-in recognition (Chrome/Edge)"]], help: st.stt_available ? "Whisper is ready." : "Whisper isn't available — the HUD will use the browser's recognition." }),
       field("whisper_model", "Whisper model", "select", { options: [["tiny.en", "tiny.en — fastest"], ["base.en", "base.en — good default"], ["small.en", "small.en — more accurate"], ["medium.en", "medium.en — needs a strong CPU/GPU"], ["large-v3", "large-v3 — best, needs a GPU"]] }),
       field("whisper_device", "Run Whisper on", "select", { options: [["auto", "Automatic"], ["cpu", "CPU"], ["cuda", "NVIDIA GPU"]] }),
-      field("wake_word", "Wake word", "text", { help: "Say it to get Edwin's attention in wake-word mode." }),
+      field("wake_word", "Wake words", "text", { help: "Names that get his attention in wake-word mode, separated by commas (e.g. Jarvis, Hey Jarvis). His name, and each person's own name for him (People & voices), always work too." }),
       field("follow_up_seconds", "Follow-up window (seconds)", "number", { help: "After Edwin finishes speaking you can reply without the wake word for this long." }),
       field("ambient_context", "Third person in the room", "bool", { help: "Keep the last few minutes of room conversation in memory (never saved) so “Edwin, what do you think?” has context." }),
       field("ambient_minutes", "Room memory (minutes)", "number"),
@@ -437,7 +439,11 @@ function people(el, st) {
   if (!st.people.length) list.append(h("p", { class: "empty" }, "No one yet. Add yourself as the owner first."));
   for (const p of st.people) {
     const card = h("div", { class: "person-card" },
-      h("div", {}, h("div", { class: "n" }, p.name), h("div", { class: "meta" }, `${p.role} · ${p.sample_count ? `${p.sample_count} voice samples` : "voice not trained"}${p.last_seen ? ` · heard ${timeAgo(p.last_seen)}` : ""}`)),
+      h("div", {}, h("div", { class: "n" }, p.name), h("div", { class: "meta" }, `${p.role} · ${p.sample_count ? `${p.sample_count} voice samples` : "voice not trained"}${p.last_seen ? ` · heard ${timeAgo(p.last_seen)}` : ""}`),
+        h("label", { class: "own-name", "data-keep-name": "" }, h("span", {}, "Calls the assistant"),
+          h("input", { value: p.assistant_name || "", placeholder: st.settings.assistant_name || "Edwin", "aria-label": `What ${p.name} calls the assistant`,
+            title: "Their own name for the assistant (e.g. Friday). He answers to it and uses it with them. Leave empty for the usual name.",
+            onchange: async (e) => { await api("/api/people", { method: "POST", body: { name: p.name, role: p.role, assistant_name: e.target.value.trim() } }); toast("Saved", e.target.value.trim() ? `${p.name} calls the assistant ${e.target.value.trim()}.` : `${p.name} uses the usual name.`); } }))),
       h("div", { class: "row" },
         h("button", { class: "btn small", onclick: () => enroll(card, p) }, p.sample_count ? "Add samples" : "Train voice"),
         h("button", { class: "btn small", onclick: () => testVoice(card) }, "Test"),

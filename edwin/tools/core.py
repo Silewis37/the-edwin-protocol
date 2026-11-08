@@ -116,8 +116,15 @@ def tools(edwin) -> list[Tool]:
                           if r["last_seen"] else "") for r in rows)
 
     async def person_update(a, ctx: ToolContext):
-        p = edwin.people.upsert(a["name"], a.get("role", "member"), a.get("honorific", ""), a.get("notes", ""))
-        return f"{p['name']} is now a {p['role']}. To teach me their voice, use Settings → People → Train voice."
+        cur = edwin.people.get(a["name"])
+        p = edwin.people.upsert(a["name"], a.get("role") or (cur["role"] if cur else "member"), a.get("honorific", ""),
+                                a.get("notes", ""))
+        extra = ""
+        if a.get("assistant_name") is not None:
+            edwin.people.set_assistant_name(p["id"], a["assistant_name"])
+            extra = (f" They call me {a['assistant_name']} now, and I'll answer to it." if a["assistant_name"]
+                     else " They use my usual name again.")
+        return f"{p['name']} is a {p['role']}.{extra} To teach me their voice, use Settings → People → Train voice."
 
     async def person_remove(a, ctx: ToolContext):
         return "Removed." if edwin.people.delete(a["name"]) else "No such person."
@@ -136,9 +143,11 @@ def tools(edwin) -> list[Tool]:
         if bad:
             return ToolResult("Secrets (API keys, tokens) can only be entered in the Settings screen, not by voice.",
                               is_error=True)
-        update_settings(changes)
-        edwin.on_settings_changed()
-        return "Updated: " + ", ".join(f"{k}={v}" for k, v in changes.items())
+        edwin.apply_settings(changes)
+        out = "Updated: " + ", ".join(f"{k}={v}" for k, v in changes.items())
+        if "assistant_name" in changes:
+            out += f". From now on I'm {edwin.settings.assistant_name}; the wake word is now “{edwin.settings.wake_word}”."
+        return out
 
     async def integrations_list(a, ctx: ToolContext):
         rows = integrations.status(edwin.settings)
@@ -235,9 +244,11 @@ def tools(edwin) -> list[Tool]:
              protocol_delete, min_role=owner_only, confirm="ask", group="core"),
         Tool("protocol_list", "List protocols.", schema({}), protocol_list, group="core"),
         Tool("people_list", "List the people Edwin knows and their roles.", schema({}), people_list, group="core"),
-        Tool("person_update", "Add or update a person (role: owner/member/guest).",
+        Tool("person_update", "Add or update a person (role: owner/member/guest). assistant_name = their own name for "
+             "you (e.g. Jess calls you Friday; '' to reset).",
              schema({"name": {"type": "string"}, "role": {"type": "string", "enum": ["owner", "member", "guest"]},
-                     "honorific": {"type": "string"}, "notes": {"type": "string"}}, ["name"]),
+                     "honorific": {"type": "string"}, "notes": {"type": "string"},
+                     "assistant_name": {"type": "string"}}, ["name"]),
              person_update, min_role=owner_only, confirm="ask", group="core"),
         Tool("person_remove", "Remove a person and their memories/voiceprint.", schema({"name": {"type": "string"}}, ["name"]),
              person_remove, min_role=owner_only, confirm="always", group="core"),

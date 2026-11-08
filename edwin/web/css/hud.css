@@ -621,3 +621,6 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .verify-ring { position: absolute; inset: 12% 22%; border: 2px solid var(--ice); border-radius: 50%; box-shadow: 0 0 18px var(--ice); pointer-events: none; }
 .verify-status { color: var(--ice); font-size: 13px; min-height: 1.2em; }
 .verify-pin { width: 100%; font-size: 20px; letter-spacing: .3em; text-align: center; }
+
+.own-name { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--haze); }
+.own-name input { max-width: 160px; padding: 4px 8px; font-size: 12.5px; }
