@@ -223,6 +223,13 @@ class CallLine:
         self.speech: PhoneSpeech | None = None
         self.last_heard = time.time()
         self.send_lock = asyncio.Lock()
+        # echo handling: Edwin's own voice often comes back down the line (speakerphone, line echo)
+        self.play_until = 0.0          # when the audio we've sent should finish playing
+        self.win: list[float] = []      # line loudness during the current learning window
+        self.windows: list[float] = []  # echo measured at the start of each recent reply (dB)
+        self.play_start = 0.0
+        self.utt_started_playing = False
+        self.said: list[tuple[float, str]] = []   # what Edwin said recently (for the echo filter)
 
     # ── sending audio ──
     async def send_audio(self, x8k: np.ndarray, mark: str) -> None:
@@ -230,6 +237,10 @@ class CallLine:
         if not ws or c.ended:
             return
         data = ulaw_encode(x8k)
+        now = time.time()
+        if not self.playing(tail=0.6):
+            self.play_start = now          # he starts talking: the next moment teaches us this line's echo
+        self.play_until = max(self.play_until, now) + len(x8k) / 8000
         async with self.send_lock:
             for i in range(0, len(data), FRAME * 25):     # 0.5 s per message
                 await ws.send_text(json.dumps({"event": "media", "streamSid": c.stream_sid,
@@ -249,6 +260,7 @@ class CallLine:
         x16 = await asyncio.to_thread(decode_any, res[0])
         x8 = _resample(x16, 16000, 8000)
         self.call.transcript.append(("Edwin", text))
+        self.said = [x for x in self.said if time.time() - x[0] < 30] + [(time.time(), text)]
         self.phone.update(self.call)
         await self.send_audio(x8, "s")
 
@@ -273,21 +285,70 @@ class CallLine:
             except Exception:
                 pass
         c.marks.clear()        # late "played" notices for the cleared audio are ignored
+        self.play_until = time.time()
+
+    def echo_level(self) -> float:
+        """How loud Edwin's own voice comes back on this line. Measured at the start of each reply (when the line
+        carries only his echo); the middle of the last few measurements, so one spoilt by the caller talking at that
+        moment doesn't matter. Until we've measured, assume a strong echo."""
+        if not self.windows:
+            return self.noise + 18
+        if len(self.windows) < 3:
+            return min(self.windows)          # too few to outvote a spoilt one: stay interruptible
+        return float(np.median(self.windows[-5:]))
+
+    def playing(self, tail: float = 0.35) -> bool:
+        """Is Edwin's voice (or its echo) on the line right now? (audio still playing by our clock, or not yet
+        confirmed as played by the phone company)"""
+        return time.time() < self.play_until + tail or bool(self.call.marks)
+
+    def is_echo(self, text: str) -> bool:
+        """Did we just hear Edwin's own words come back down the line? True only when what we heard repeats a stretch
+        of something Edwin said, word for word and in order — a reply like "yes, go ahead" (new words) never is."""
+        import difflib
+        words = re.findall(r"[a-z0-9']+", text.lower())
+        recent = [re.findall(r"[a-z0-9']+", t.lower()) for ts, t in self.said if time.time() - ts < 20]
+        if not words or not recent:
+            return False
+        cover = 0.0
+        for said in recent:
+            sm = difflib.SequenceMatcher(None, words, said, autojunk=False)
+            cover = max(cover, sum(b.size for b in sm.get_matching_blocks()) / len(words))
+        if self.utt_started_playing:          # heard while Edwin was talking
+            return len(words) >= 3 and cover >= 0.75
+        return len(words) >= 5 and cover >= 0.9
 
     # ── receiving audio ──
     async def on_media(self, payload: str) -> None:
         f = ulaw_decode(base64.b64decode(payload))
         db = 10 * np.log10(float(np.mean(f * f)) + 1e-10)
-        if not self.speaking:
+        playing = self.playing()
+        if not self.speaking and not playing:        # the noise floor is learned only while nobody talks
             self.noise = db * 0.05 + self.noise * 0.95 if db > self.noise else db * 0.3 + self.noise * 0.7
         thresh = max(self.noise + 10, -48)
+        now = time.time()
+        if not self.speaking and playing and now - self.play_start < 0.8:
+            # learning window: the first moment of each reply is (almost always) just our echo
+            self.win.append(db)
+            self.pre.append(f)
+            self.pre = self.pre[-40:]                # keep it: someone may have started talking
+            self.loud = 0
+            return
+        if len(self.win) >= 15:                      # window over: one more measurement of this line's echo
+            self.windows.append(float(np.percentile(self.win, 85)))
+            del self.windows[:-9]
+        self.win = []
         if not self.speaking:
             self.pre.append(f)
-            self.pre = self.pre[-15:]
-            self.loud = self.loud + 1 if db > thresh else 0
-            if self.loud >= 4:                       # 80 ms of speech
+            self.pre = self.pre[-40:]
+            # While Edwin talks, his own echo comes back: only clearly louder, sustained speech is an interruption.
+            need, level = (12, max(thresh, self.echo_level() + 8)) if playing else (4, thresh)
+            self.loud = self.loud + 1 if db > level else 0
+            if self.loud >= need:                    # 80 ms of speech (240 ms over the echo while he talks)
                 self.speaking, self.silence, self.buf, self.pre = True, 0, self.pre[:], []
-                if self.call.marks or (self.speech and not self.speech.cancelled and not self.speech._worker.done()):
+                self.utt_started_playing = playing
+                if playing and (self.call.marks or (self.speech and not self.speech.cancelled
+                                                    and not self.speech._worker.done())):
                     await self.clear()               # they talked over Edwin: stop and listen
         else:
             self.buf.append(f)
@@ -315,6 +376,9 @@ class CallLine:
             log.warning("phone STT failed: %s", ex)
             return
         if not text or re.fullmatch(r"[\W_]*(thank you|thanks for watching|you)?[\W_]*", text, re.I) and len(text) < 4:
+            return
+        if self.is_echo(text):
+            log.info("phone: ignored our own echo: %r", text[:80])
             return
         c.transcript.append((c.name or "Caller", text))
         self.phone.update(c)
@@ -699,8 +763,10 @@ class Phone:
                              "summary. Don't share any information about the owner. If they say they're family, staff "
                              "or someone who normally talks to you, ask them to say or key in their PIN.")
         return common + (
-            f"You are calling {c.name or 'a business'} on behalf of {owner.name}. Begin by saying you're {owner.name}'s "
-            "AI assistant. Your brief:\n" + c.task + "\n\nRules: stay within the brief. Never agree to pay, give card "
+            f"You are calling {c.name or 'a business'} on behalf of {owner.name}. YOU are the caller (the AI "
+            f"assistant); the person you're speaking with works at {c.name or 'the business'}. Never take their role. "
+            "If a line repeats something you just said, it's an echo on the line: ignore it. Begin by saying you're "
+            f"{owner.name}'s AI assistant. Your brief:\n" + c.task + "\n\nRules: stay within the brief. Never agree to pay, give card "
             "details, pay deposits, accept fees, sign up, or change anything outside the brief — if they need any of "
             f"that, or offer an alternative (a different time, price or option), say you'll check with {owner.name} and "
             "call back, then end the call with needs_owner_decision=true. Only share personal details the brief "

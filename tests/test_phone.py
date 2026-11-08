@@ -54,7 +54,17 @@ class FakeWS:
             "mediaFormat": {"encoding": "audio/x-mulaw", "sampleRate": 8000, "channels": 1},
             "customParameters": {"call": call_id, "key": key}}}))
         self.script = script
-    async def accept(self): pass
+    async def accept(self):
+        # a real line carries audio all the time (quiet line noise between words)
+        self.feeding = False
+        async def hum():
+            q = ulaw_encode(silence(0.02))
+            while not self.closed:
+                if not self.feeding:
+                    await self.inbox.put(json.dumps({"event": "media", "streamSid": "MZ1",
+                                                     "media": {"track": "inbound", "payload": base64.b64encode(q).decode()}}))
+                await asyncio.sleep(0.02)
+        self._hum = asyncio.create_task(hum())
     async def receive_text(self):
         return await self.inbox.get()
     async def send_text(self, t):
@@ -70,12 +80,15 @@ class FakeWS:
             self.play_until = loop.time()
     async def close(self): self.closed = True
     async def feed(self, audio):
+        self.feeding = True
         b = ulaw_encode(audio)
         for i in range(0, len(b), 160):
             await self.inbox.put(json.dumps({"event": "media", "streamSid": "MZ1",
                                              "media": {"track": "inbound", "payload": base64.b64encode(b[i:i + 160]).decode()}}))
-            await asyncio.sleep(0.002)
+            await asyncio.sleep(0.02)   # real time: 20 ms per frame
+        self.feeding = False
     def stop(self):
+        self.closed = True
         self.inbox.put_nowait(json.dumps({"event": "stop", "streamSid": "MZ1"}))
     def media_seconds(self):
         return sum(len(base64.b64decode(m["media"]["payload"])) for m in self.sent if m["event"] == "media") / 8000
@@ -174,7 +187,7 @@ async def main():
     e.agent.respond = respond
     ws2 = FakeWS(c2.id, ph.secret(), [])
     s2 = asyncio.create_task(ph.serve_stream(ws2))
-    await asyncio.sleep(1.2)        # greeting plays
+    await asyncio.sleep(2.2)        # greeting plays; you answer once he's finished
     assert ws2.media_seconds() > 0.3
     heard.append("Email Mike that Thursday works.")
     await ws2.feed(tone(0.8)); await ws2.feed(silence(1.0))
