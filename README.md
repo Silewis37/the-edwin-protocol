@@ -1,105 +1,199 @@
-# Edwin
+<p align="center">
+  <img src="docs/assets/edwin-banner.png" alt="Edwin — personal AI assistant" width="100%">
+</p>
 
-**A personal J.A.R.V.I.S. that runs on your own computer or server, powered by Claude.**
+<p align="center">
+  <img src="https://img.shields.io/badge/version%201.10-8fe3ff?style=for-the-badge" alt="version 1.10"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+</p>
 
-Edwin listens for his name, knows who's talking, speaks back in a natural British voice, browses the web, tracks your numbers, runs your routines, watches your phones come and go, switches your VPNs, reads your Gmail, calendar and QuickBooks, and shows it all on a holographic HUD.
+<p align="center">
+  <b>Edwin is a personal AI butler that lives on your own computer.</b><br>
+  He listens for his name, knows who's talking, answers in a natural voice, makes real phone calls,<br>
+  runs your day, your home and your business, and shows it all on a holographic HUD.
+</p>
 
-> **Install:** Windows → double-click **`Install-Edwin.bat`** · Mac → right-click **`Install-Edwin.command`** → Open · Linux/server → **`./install.sh`**
-> The installer gets Python for you. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
+<p align="center">
+  <a href="INSTALL.md"><b>Install</b></a> ·
+  <a href="#-what-edwin-can-do"><b>Features</b></a> ·
+  <a href="#-works-with"><b>Integrations</b></a> ·
+  <a href="#-things-to-say"><b>Things to say</b></a> ·
+  <a href="LOCAL_AI.md"><b>Local AI</b></a> ·
+  <a href="PLUGINS.md"><b>Plugins</b></a>
+</p>
 
----
-
-## What Edwin can do
-
-**Voice, like Jarvis**
-- Wake word ("Edwin…"), push-to-talk, hands-free conversation, follow-ups without repeating his name, "stop" any time.
-- **Knows who's speaking**: train each person's voice in a minute; separate memories and permissions per person; guests get conversation only.
-- Starts speaking about a second after he starts thinking (sentence-by-sentence streaming speech). Free neural voices; ElevenLabs/OpenAI optional.
-- **Meeting mode** (silent transcript with speaker names → summary and action items) and **Dictate mode**.
-- Optional "third person in the room": "Edwin, what do you think?" about what was just discussed (memory only, never saved).
-
-**Thinks and acts**
-- Claude Sonnet 5.5 by default; **Deep** mode uses Opus 5.5; background chores use Haiku 5.5.
-- **Real phone calls (optional, ≈ $1.75/month):** Edwin calls businesses for you (book a table, ask a question) and reports back, rings your phone for reminders, and answers when you call his number. See [INSTALL.md → Talk to Edwin from anywhere](INSTALL.md#12-talk-to-edwin-from-anywhere).
-- **Find your phone anywhere (like Life360, but private):** the free OwnTracks app sends your location straight to Edwin. You get a live map on the HUD, "Where's my phone?", "Where was I yesterday?", and alerts when you arrive at Work or the Gym. No third party, and you choose how long history is kept. See [INSTALL.md → 8.3b](INSTALL.md#83b-track-your-phone-anywhere-in-the-world-owntracks-like-life360).
-- **Local AI (optional):** run everyday requests on your own server with Ollama for free, and keep Claude for the heavy lifting (*Smart* mode). Or use the local model only as a fallback, or run entirely locally. Guides: [your own PC, local only](LOCAL_AI.md) · [a server](INSTALL.md#14b-local-ai-with-ollama-your-own-server).
-- Real-time web search and page reading with sources; **Research** mode writes cited reports; **Focus** modes (academic, news, Reddit, YouTube, forums, shopping).
-- His own **web browser** for sites that need clicking and typing (never enters passwords or card numbers; risky clicks ask first).
-- Python for analysis and charts; files in his workspace (PDF, Word, Excel, CSV).
-- **Artifacts**: builds interactive calculators, dashboards and checklists right on the HUD.
-- **Audio overviews**: turns any report or document into a two-voice mini podcast.
-- **Personas** (Tutor, Fun mode, Analyst, Editor, Coach, your own), custom instructions, per-conversation project instructions, temporary chats, suggested follow-ups.
-
-**Your life and business**
-- **Tracking**: log any number by voice, chart it, alert on thresholds; watch prices/values on web pages on a schedule; website up/down monitoring.
-- **Reminders** (time, repeating, or **location-based**: "when I get home…"), scheduled tasks, lists, daily journal.
-- **Protocols**: named routines — morning briefing, welcome home, departure check, evening wrap-up, diagnostics, dossier, research, reconstruct, situation report, focus, interpreter, meeting summary, clean slate, lockdown — plus your own.
-- **Presence**: GPS distance (iPhone Shortcuts / Android MacroDroid), Wi-Fi, and Bluetooth distance to your desk; zones you set in feet or miles trigger greetings, briefings and protocols.
-- **Launch apps and games** by voice: Steam (e.g. Phasmophobia), Epic, Roblox, Store apps, anything in the Start menu — on this PC or your other computers.
-- **VPN control** on your desktop (Proton VPN via WireGuard configs) and laptop (WireGuard home tunnel), with timed drops that reconnect themselves.
-- **Integrations** (each switchable from HUD, CLI or voice): weather, sports, markets, news, Wikipedia, maps, world & sky, TV, a **2,503-API public catalogue**, RapidAPI, Telegram (chat + voice notes from anywhere), **Discord bot** (anyone types “Edwin -” in your server), phone push (ntfy), Discord/Slack webhooks, email, **Gmail/Calendar/Sheets**, **QuickBooks Online** (read-only; optional invoices/estimates with approval; never moves money), Todoist, GitHub, Home Assistant, any MCP server. See **[INTEGRATIONS.md](INTEGRATIONS.md)**.
-
-**Runs anywhere**
-- **Desktop**: own app window or browser tab, starts at login if you like.
-- **Server**: systemd/Docker, HTTPS via Caddy/Tailscale/Cloudflare; talk to it from your computer, phone (add to home screen), terminal (`edwin chat`) or Telegram.
-- **Nodes** on your other computers for VPN control and presence scanning.
-
-**Easy to extend and update**: one-click updates from the HUD, voice or CLI with automatic backup and rollback; **plugins** (one Python file each — write them, download them, or have Edwin write them with your approval). See **[PLUGINS.md](PLUGINS.md)**.
-
-**Safe by design**: access token on every device; risky actions ask first (sending email, deleting, shell, VPN, locks, QuickBooks documents always ask); privacy lockdown; voiceprints are numbers stored only on your machine; no money-moving code exists anywhere.
+<p align="center">
+  <img src="docs/assets/hud.png" alt="Edwin's HUD: systems, presence, contacts, monitor and chat" width="100%">
+</p>
 
 ---
 
-## Things to say
+## ⚡ Get started
 
-| | |
+| Windows | Mac | Linux / server |
+|:---:|:---:|:---:|
+| Double-click **`Install-Edwin.bat`** | Right-click **`Install-Edwin.command`** → Open | `./install.sh` |
+
+The installer gets Python for you and sets everything up in a few minutes. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
+
+---
+
+## ✨ What Edwin can do
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🎙️ Voice
+- Wake word, push-to-talk or hands-free conversation
+- **Knows who's speaking**: each person gets their own memories, contacts and permissions
+- Natural neural voices, starts talking in about a second
+- Meeting mode (transcript → summary and action items) and dictation
+- Clap twice to wake him from standby
+
+</td>
+<td width="33%" valign="top">
+
+### 📞 Phone calls
+- **Calls businesses for you** (book a table, ask a question) and reports back
+- **Rings your phone** with reminders
+- **Answers his own number**: family, partner and staff each get their own access, checked by number, PIN or voice
+- About $1.75 a month
+
+</td>
+<td width="33%" valign="top">
+
+### 🧠 Brains
+- Claude for real thinking, with **Deep** and **Research** modes
+- **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
+- Web search with sources, his own browser, Python, files, charts
+- Every reply labelled with the AI that wrote it
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 📍 Where everyone is
+- Track phones **anywhere in the world**, like Life360 but private (OwnTracks)
+- Live map, named places, arrive/leave alerts
+- "Where's my phone?" · "Where was I yesterday?"
+- Wi-Fi and Bluetooth presence at home: welcome-home greetings
+
+</td>
+<td valign="top">
+
+### 🔐 Passwords & contacts
+- **Password vault** per person, encrypted on your machine
+- "Log me in to Netflix": he types it into the window you're using after **Windows Hello** or a **webcam face check**
+- His AI never sees your passwords
+- Personal contact lists that follow whoever's speaking
+
+</td>
+<td valign="top">
+
+### 🗓️ Your day & business
+- Gmail, Calendar and Sheets across **several Google accounts**
+- **QuickBooks** reports (read-only; it can never move money)
+- Reminders, lists, tracking with charts, price and website watchers
+- **Protocols**: morning briefing, welcome home, diagnostics, situation report, your own
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🖥️ Your computers
+- Launch apps and games by voice: Steam, Epic, Roblox, anything
+- Switch VPNs on your desktop and laptop
+- Control the smart home with Home Assistant
+- Live system monitor on the HUD
+
+</td>
+<td valign="top">
+
+### 📱 Anywhere
+- Add the HUD to your **iPhone or Android** home screen
+- Telegram, Discord bot, push notifications
+- Secure remote access with Tailscale, kept on automatically
+- Desktop app, server or Docker
+
+</td>
+<td valign="top">
+
+### 🛡️ Safe by design
+- Risky actions always ask first
+- Access token on every device; per-person access rules
+- Voiceprints and face prints stay on your machine
+- One-click updates with automatic backup and rollback
+
+</td>
+</tr>
+</table>
+
+---
+
+## 🔌 Works with
+
+**🧠 AI**<br>
+<img src="https://img.shields.io/badge/Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Claude"> <img src="https://img.shields.io/badge/Anthropic-191919?style=for-the-badge&logo=anthropic&logoColor=white" alt="Anthropic"> <img src="https://img.shields.io/badge/Ollama%20%28local%20AI%29-1c1c1c?style=for-the-badge&logo=ollama&logoColor=white" alt="Ollama (local AI)"> <img src="https://img.shields.io/badge/OpenAI%20voices-412991?style=for-the-badge" alt="OpenAI voices"> <img src="https://img.shields.io/badge/ElevenLabs-1c1c1c?style=for-the-badge&logo=elevenlabs&logoColor=white" alt="ElevenLabs">
+
+**📧 Google**<br>
+<img src="https://img.shields.io/badge/Gmail-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Gmail"> <img src="https://img.shields.io/badge/Google%20Calendar-4285F4?style=for-the-badge&logo=googlecalendar&logoColor=white" alt="Google Calendar"> <img src="https://img.shields.io/badge/Google%20Sheets-34A853?style=for-the-badge&logo=googlesheets&logoColor=white" alt="Google Sheets">
+
+**💼 Business**<br>
+<img src="https://img.shields.io/badge/QuickBooks-2CA01C?style=for-the-badge&logo=quickbooks&logoColor=white" alt="QuickBooks"> <img src="https://img.shields.io/badge/Todoist-E44332?style=for-the-badge&logo=todoist&logoColor=white" alt="Todoist"> <img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub">
+
+**💬 Messaging**<br>
+<img src="https://img.shields.io/badge/Telegram-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" alt="Telegram"> <img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"> <img src="https://img.shields.io/badge/Slack-4A154B?style=for-the-badge" alt="Slack"> <img src="https://img.shields.io/badge/ntfy%20push-317F6F?style=for-the-badge&logo=ntfy&logoColor=white" alt="ntfy push">
+
+**📞 Phone**<br>
+<img src="https://img.shields.io/badge/Twilio-F22F46?style=for-the-badge" alt="Twilio"> <img src="https://img.shields.io/badge/SignalWire-044EF4?style=for-the-badge" alt="SignalWire"> <img src="https://img.shields.io/badge/OwnTracks%20location-3E8CC4?style=for-the-badge" alt="OwnTracks location"> <img src="https://img.shields.io/badge/OpenStreetMap-7EBC6F?style=for-the-badge&logo=openstreetmap&logoColor=white" alt="OpenStreetMap">
+
+**🏠 Home & remote**<br>
+<img src="https://img.shields.io/badge/Home%20Assistant-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Home Assistant"> <img src="https://img.shields.io/badge/Tailscale-242424?style=for-the-badge&logo=tailscale&logoColor=white" alt="Tailscale"> <img src="https://img.shields.io/badge/Cloudflare-F38020?style=for-the-badge&logo=cloudflare&logoColor=white" alt="Cloudflare"> <img src="https://img.shields.io/badge/WireGuard-88171A?style=for-the-badge&logo=wireguard&logoColor=white" alt="WireGuard"> <img src="https://img.shields.io/badge/Proton%20VPN-6D4AFF?style=for-the-badge&logo=protonvpn&logoColor=white" alt="Proton VPN">
+
+**🎮 Apps & games**<br>
+<img src="https://img.shields.io/badge/Steam-1b2838?style=for-the-badge&logo=steam&logoColor=white" alt="Steam"> <img src="https://img.shields.io/badge/Epic%20Games-313131?style=for-the-badge&logo=epicgames&logoColor=white" alt="Epic Games"> <img src="https://img.shields.io/badge/Roblox-1c1c1c?style=for-the-badge&logo=roblox&logoColor=white" alt="Roblox">
+
+**💻 Runs on**<br>
+<img src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge" alt="Windows"> <img src="https://img.shields.io/badge/macOS-1c1c1c?style=for-the-badge&logo=apple&logoColor=white" alt="macOS"> <img src="https://img.shields.io/badge/Linux-1c1c1c?style=for-the-badge&logo=linux&logoColor=white" alt="Linux"> <img src="https://img.shields.io/badge/Ubuntu-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu"> <img src="https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker"> <img src="https://img.shields.io/badge/iPhone-1c1c1c?style=for-the-badge&logo=apple&logoColor=white" alt="iPhone"> <img src="https://img.shields.io/badge/Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android">
+
+<sub>Plus weather, sports, markets, news, Wikipedia, maps, TV listings, a 2,500-API public catalogue, RapidAPI, any MCP server, and plugins you write yourself (or ask Edwin to write). Details: <a href="INTEGRATIONS.md">INTEGRATIONS.md</a>. Product names and logos are trademarks of their owners and are shown only to indicate compatibility; Edwin isn't affiliated with or endorsed by them.</sub>
+
+---
+
+## 💬 Things to say
+
+| Say | Edwin… |
 |---|---|
-| "Edwin, good morning." | Morning briefing: weather, calendar, important mail, reminders, metrics, teams, headlines |
-| "What's on tomorrow, and how long's the drive to the 2 o'clock?" | Calendar + maps |
-| "Anything important in my inbox? Draft a reply to Mike saying Thursday works." | Gmail (draft, not sent) |
-| "Who owes us money? P&L for last quarter." | QuickBooks (read-only) |
-| "Track today's sales at 1,240." · "Chart sales this month." | Tracking |
-| "Watch Bitcoin every 30 minutes and tell me if it drops under 50k." | Watcher + alert |
-| "When I get home, remind me to take the trash out." | Location reminder |
-| "Launch Phasmophobia." · "Open Roblox on the desktop." · "Close Chrome." | Apps & games |
-| "Connect the desktop to Proton Switzerland." · "Drop the laptop's home VPN for 20 minutes." | VPN |
-| "Research the best mini-split brands for a 1,200 sq ft shop." | Cited research report |
-| "Make an audio overview of that." | Two-voice podcast |
-| "Build me a quote calculator for mowing jobs." | Artifact on the HUD |
-| "Engage the house party protocol." | Your own protocol |
-| "Switch to the Tutor persona." | Persona |
-| "Lockdown." | Mics off, owner only |
-| "Run diagnostics." | Self-check |
+| *"Edwin, good morning."* | gives your briefing: weather, calendar, important mail, reminders, headlines |
+| *"Call Luigi's and book a table for three at seven."* | rings the restaurant, talks to them, reports back |
+| *"Where's Jess?"* · *"Where was I yesterday afternoon?"* | checks the live map and location history |
+| *"Log me in to Netflix."* | confirms it's you, then types the login |
+| *"Anything important in my inbox? Draft a reply to Mike."* | reads Gmail and writes a draft (never sends without asking) |
+| *"Who owes us money? P&L for last quarter."* | pulls QuickBooks reports |
+| *"Track today's sales at 1,240."* · *"Chart sales this month."* | logs and charts any number |
+| *"When I get home, remind me to take the trash out."* | sets a location-based reminder |
+| *"Launch Phasmophobia."* · *"Drop the laptop's VPN for 20 minutes."* | runs your computers |
+| *"Research the best mini-split for a 1,200 sq ft shop."* | writes a cited research report |
+| *"Run diagnostics."* · *"Standby."* · *"Lockdown."* | checks himself, sleeps, or locks down |
 
 ---
 
-## Project layout
+## 💵 What it costs to run
 
-```
-New Edwin/
-├─ Install-Edwin.bat / Install-Edwin.command / install.sh   one-click installers (Desktop · Server · Node)
-├─ Start-Edwin.bat                                          launch on Windows
-├─ INSTALL.md · INTEGRATIONS.md · JARVIS_RESEARCH.md        guides and research
-├─ Dockerfile · docker-compose.yml · deploy/                server deployment (systemd, Caddy)
-├─ node.json.example · .env.example
-├─ scripts/   install.ps1 · install.sh · build_exe.ps1 · build_api_catalog.py
-├─ tests/     unit tests + end-to-end test against a mock Claude API
-└─ edwin/
-   ├─ agent.py        Claude tool-use loop (streaming, server tools, pause_turn, confirmations, compaction)
-   ├─ app.py          wires everything together
-   ├─ server.py       FastAPI HTTP + WebSocket API, OAuth callbacks, webhooks
-   ├─ prompts.py      persona + per-turn situational context
-   ├─ voice/          speech-to-text (Whisper), text-to-speech, voiceprints (sherpa-onnx), voice pipeline
-   ├─ presence.py     GPS/Wi-Fi/Bluetooth presence, zones, transitions
-   ├─ node.py · nodes.py   device agents (VPN) local and remote
-   ├─ scheduler.py    reminders, tasks, watchers, monitors, alerts
-   ├─ tools/          every power Edwin has (80+ tools)
-   ├─ integrations.py catalogue of switchable integrations
-   ├─ data/           public API catalogue + setup guides
-   └─ web/            the HUD (no build step)
-```
+| Piece | Cost |
+|---|---|
+| Edwin itself | Installed on your own computer |
+| Claude (Anthropic API) | Pay as you go, usually cents a day; set a daily cap in Settings |
+| Local AI (Ollama) | **Free**, on your own hardware |
+| Voice, location, remote access, Telegram, Discord | **Free** |
+| Phone line (SignalWire or Twilio) | About **$1.75–3 a month** |
 
-## Command line
+---
+
+<details>
+<summary><b>🧰 Command line</b></summary>
 
 ```
 edwin                         start Edwin and open the HUD
@@ -110,20 +204,49 @@ edwin doctor                  check the installation
 edwin token                   show the access token / login link
 edwin settings get|set KEY VALUE
 edwin integrations list|enable|disable|info NAME
-edwin apis verify|search|stats|rebuild
 edwin people list|add NAME --role owner|member|guest
 edwin node --server URL --token T --name laptop [--ble]
+edwin ollama recommend|status|pull|use
 edwin update [--zip FILE | --url URL | --rollback]
 edwin plugin list | new NAME | install FILE_OR_URL | remove NAME
 ```
+On Windows, run these from your Edwin folder as `.venv\Scripts\python -m edwin …`, or use Settings in the HUD.
+</details>
 
-## Tests
+<details>
+<summary><b>🗂️ Project layout</b></summary>
 
 ```
-python tests/test_units.py     # wake word, speech chunking, scheduling, presence maths, voiceprints, XSS safety
-python tests/test_e2e.py       # full server + websocket + agent loop against a mock Claude API
+├─ Install-Edwin.bat / .command / install.sh   one-click installers (desktop · server · node)
+├─ INSTALL.md · INTEGRATIONS.md · LOCAL_AI.md · PLUGINS.md
+├─ Dockerfile · docker-compose.yml · deploy/   server deployment (systemd, Caddy)
+├─ tests/                                       unit and end-to-end tests
+└─ edwin/
+   ├─ agent.py · local_llm.py    Claude and local-AI tool loops
+   ├─ server.py · app.py         HTTP + WebSocket API, wiring
+   ├─ voice/                     speech recognition, voices, voiceprints
+   ├─ phone.py                   phone calls (Twilio / SignalWire)
+   ├─ presence.py · locations.py home presence and worldwide location
+   ├─ access.py · vault.py · faceid.py · contacts.py   people, permissions, passwords, contacts
+   ├─ tools/                     everything Edwin can do (100+ tools)
+   └─ web/                       the HUD (no build step)
 ```
+</details>
 
-## Requirements
+<details>
+<summary><b>🧪 Tests</b></summary>
 
-Python 3.10+ (installed for you), an Anthropic API key (platform.claude.com — billed per use, separate from claude.ai subscriptions), a modern browser. Optional: microphone, Bluetooth, NVIDIA GPU (faster speech recognition).
+```
+python tests/test_e2e.py      # full server + websocket + agent loop against a mock Claude API
+python tests/test_units.py    # wake word, speech chunking, scheduling, presence maths, voiceprints
+```
+Every feature has its own test in `tests/` (phone, location, vault, access, local AI, tunnel…).
+</details>
+
+<details>
+<summary><b>📋 Requirements</b></summary>
+
+Python 3.10+ (installed for you), an Anthropic API key from platform.claude.com (billed per use, separate from claude.ai subscriptions; optional in local-only mode), and a modern browser. Optional: microphone, webcam, Bluetooth, an NVIDIA GPU (faster speech recognition and local AI).
+</details>
+
+<p align="center"><sub>© 2026 Silewis37. All rights reserved.</sub></p>
