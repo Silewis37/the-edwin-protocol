@@ -10,6 +10,7 @@
   --arc: #E8FBFF;
   --text: #CFE9F5;
   --haze: #5E7D8F;
+  --read: #A3BECD;          /* secondary text that needs reading (settings help) */
   --gold: #FFB547;
   --alert: #FF5A4E;
   --ok: #6BF0B4;
@@ -624,3 +625,18 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 
 .own-name { display: flex; gap: 8px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--haze); }
 .own-name input { max-width: 160px; padding: 4px 8px; font-size: 12.5px; }
+
+/* Settings: easier-to-read help and secondary text (brighter, a size up, more line spacing) */
+.settings-nav button { color: #8FAABA; }
+.settings-body { font-size: 15px; }
+.settings-body > p.lead { color: var(--read); font-size: 15.5px; line-height: 1.55; }
+.settings-body .help, .settings-body .tiny, .settings-body .integ-meta, .settings-body .sub,
+.settings-body .meta, .settings-body small, .settings-body .area small, .settings-body .empty {
+  color: var(--read); font-size: 13.5px; line-height: 1.55; }
+.settings-body .field .help { margin-top: 5px; }
+.settings-body .integ-desc { font-size: 14.5px; line-height: 1.55; }
+.settings-body .steps li { font-size: 14px; line-height: 1.6; color: var(--text); }
+.settings-body .list-table td, .settings-body .list-table th { font-size: 14px; }
+.settings-body .list-table td.tiny { color: var(--read); }
+.settings-body input::placeholder, .settings-body textarea::placeholder { color: #6F8C9C; }
+.field label.switch { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.45; margin-bottom: 0; }
