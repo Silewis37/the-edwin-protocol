@@ -72,6 +72,9 @@ class Settings:
     vault_unlock_minutes: float = 5           # how long the password vault stays open after you verify
     vault_methods: dict = field(default_factory=dict)  # computer name → auto | hello | face | pin
     vault_check_window: bool = True           # only type a login when the window in front matches the site
+    update_alerts: bool = True                # tell me once a week when a new version is waiting
+    update_alert_day: str = "friday"          # monday … sunday
+    update_alert_hour: int = 10               # local hour (24 h)
     auto_funnel: bool = True                  # keep Tailscale Funnel on when the Public URL is a …ts.net address
     # Worldwide location (OwnTracks / Shortcuts / MacroDroid) — see edwin/locations.py
     location_tracking: bool = True            # keep a history of GPS fixes from registered phones

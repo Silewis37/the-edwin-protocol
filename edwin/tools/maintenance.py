@@ -65,7 +65,14 @@ def tools(edwin) -> list[Tool]:
         from .. import __version__
         from ..updater import ROOT
         src = edwin.settings.update_source or ("git" if (ROOT / ".git").exists() else "none set")
-        return f"Edwin {__version__}. Update source: {src}. Say 'update yourself' to install the latest."
+        info = await edwin.scheduler.check_for_update(announce=False)
+        if info.get("available"):
+            ch = "; ".join((info.get("changes") or [])[:6])
+            return (f"An update is available: v{info['latest']} (you're on v{info['current']}). What's new: {ch}. "
+                    "Say 'run the update protocol' to install it.")
+        if info.get("error"):
+            return f"Version {__version__}. I couldn't check for updates: {info['error']}"
+        return f"Version {__version__} — that's the latest. (Update source: {src}.)"
 
     async def update_self(a, ctx: ToolContext):
 
@@ -89,7 +96,8 @@ def tools(edwin) -> list[Tool]:
         Tool("plugin_toggle", "Enable or disable a plugin by id.",
              schema({"id": {"type": "string"}, "enabled": {"type": "boolean"}}, ["id", "enabled"]), plugin_toggle,
              min_role="owner", group="core"),
-        Tool("update_check", "Show Edwin's version and where updates come from.", schema({}), update_check,
+        Tool("update_check", "Check whether a newer version is available (and what's new). Doesn't install anything.",
+             schema({}), update_check,
              min_role="owner", group="core"),
         Tool("update_self", "Update Edwin to the newest version (backs up first; restarts). Optional source: a .zip "
              "path or URL.", schema({"source": {"type": "string"}}), update_self, min_role="owner",

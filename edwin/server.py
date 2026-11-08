@@ -1056,6 +1056,13 @@ async def tunnel_api(request: Request):
     return edwin.tunnel.status()
 
 
+@app.post("/api/update/check")
+async def update_check_api(request: Request):
+    """Is a newer version waiting? (also runs automatically once a week — Fridays by default)"""
+    authed(request)
+    return await edwin.scheduler.check_for_update(announce=False)
+
+
 @app.get("/api/app_link")
 async def app_link(request: Request):
     """The one-time sign-in link for using Edwin on a phone (shown as a QR code in Settings → General)."""

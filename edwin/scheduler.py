@@ -45,6 +45,50 @@ class Scheduler:
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._loop())
+        self._weekly = asyncio.create_task(self._update_alert_loop())
+
+    # ── weekly "a new version is available" alert (Fridays by default) ──
+    DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+    def update_alert_due(self, now=None) -> bool:
+        s = self.edwin.settings
+        if not s.update_alerts:
+            return False
+        now = now or self.edwin.now()
+        day = (s.update_alert_day or "friday").strip().lower()
+        if day not in self.DAYS or now.weekday() != self.DAYS.index(day) or now.hour < int(s.update_alert_hour or 10):
+            return False
+        week = now.strftime("%G-W%V")
+        return self.db.kv_get("update_alert_week", "") != week
+
+    async def check_for_update(self, *, announce: bool = True) -> dict:
+        from . import updater
+        e = self.edwin
+        info = await asyncio.to_thread(updater.check)
+        self.db.kv_set("update_alert_week", e.now().strftime("%G-W%V"))
+        self.db.kv_set("update_last_check", {"ts": time.time(), **info})
+        if announce and info.get("available"):
+            changes = info.get("changes") or []
+            bullets = "\n".join(f"• {c}" for c in changes[:6]) + (f"\n• …and {len(changes) - 6} more" if len(changes) > 6 else "")
+            name = e.settings.assistant_name or "Edwin"
+            await e.notify(f"Update available: v{info['latest']}",
+                           f"You're on v{info['current']}. New:\n{bullets}\n\nSay “{name}, run the update protocol”, or press "
+                           "Update in Settings → Plugins & updates.", priority="normal")
+            e.db.log("alert", {"title": f"Update available: v{info['latest']}",
+                               "body": f"You're on v{info['current']}."})
+        elif info.get("error"):
+            log.info("weekly update check: %s", info["error"])
+        return info
+
+    async def _update_alert_loop(self) -> None:
+        await asyncio.sleep(60)
+        while True:
+            try:
+                if self.update_alert_due():
+                    await self.check_for_update()
+            except Exception:
+                log.exception("weekly update check")
+            await asyncio.sleep(600)
 
     async def _loop(self) -> None:
         while True:

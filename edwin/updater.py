@@ -256,6 +256,35 @@ def _read_version() -> str:
     return m.group(1) if m else "?"
 
 
+def _vkey(v: str) -> tuple:
+    import re
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:4])
+
+
+def check() -> dict:
+    """Is a newer version waiting? Compares this copy with the latest in its GitHub repository (nothing is changed).
+    Returns {"available", "current", "latest", "changes": [short descriptions]} or {"error": ...}."""
+    import re
+    cur = _read_version()
+    if not ((ROOT / ".git").exists() and shutil.which("git")):
+        return {"available": False, "current": cur, "error": "Not linked to GitHub, so updates can't be checked "
+                "automatically (Settings → Plugins & updates)."}
+    fe = _git("fetch", "-q", "origin")
+    if fe.returncode != 0:
+        return {"available": False, "current": cur, "error": "Couldn't reach GitHub: " + fe.stderr.strip()[-200:]}
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
+    remote = f"origin/{branch}"
+    behind = _git("rev-list", "--count", f"HEAD..{remote}").stdout.strip()
+    txt = _git("show", f"{remote}:edwin/__init__.py").stdout
+    m = re.search(r'__version__\s*=\s*"([^"]+)"', txt)
+    latest = m.group(1) if m else cur
+    log_ = _git("log", "--format=%s", "-n", "12", f"HEAD..{remote}").stdout.strip().splitlines()
+    changes = [ln.split(": ", 1)[-1] if re.match(r"^\d+\.\d+", ln) else ln for ln in log_]
+    n = int(behind or 0)
+    return {"available": n > 0 and _vkey(latest) >= _vkey(cur), "current": cur, "latest": latest,
+            "commits": n, "changes": changes}
+
+
 # ── plugins ─────────────────────────────────────────────────────────
 def plugin_requirements(path: Path) -> list[str]:
     import ast

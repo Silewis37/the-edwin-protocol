@@ -1272,6 +1272,19 @@ async function updates(el, st) {
   const d = await api("/api/plugins");
   el.append(...head("Plugins & updates", `Edwin ${d.version}. Updating never touches your settings, memories, voiceprints or plugins, and Edwin keeps a backup so you can roll back.`));
 
+  // weekly update alert
+  const chk = h("span", { class: "tiny" });
+  el.append(h("h3", {}, "Update alerts"),
+    fields(field("update_alerts", "Tell me once a week when a new version is available", "bool"),
+      field("update_alert_day", "Day", "select", { options: ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((d) => [d, d[0].toUpperCase() + d.slice(1)]) }),
+      field("update_alert_hour", "Hour (24 h)", "number", { help: "e.g. 10 for 10 am. The alert comes as a notification (and to your phone if push is set up)." })),
+    h("div", { class: "row", style: "gap:10px;align-items:center" }, h("button", { class: "btn small", onclick: async () => {
+      chk.textContent = "Checking…";
+      const r = await api("/api/update/check", { method: "POST" }).catch((e) => ({ error: e.message }));
+      chk.textContent = r.available ? `v${r.latest} is available (you're on v${r.current}): ${(r.changes || []).slice(0, 4).join(" · ")}` : r.error ? r.error : `You're on the latest version (v${r.current}).`;
+    } }, "Check for updates now"), chk),
+    saveBar());
+
   // update
   const file = h("input", { type: "file", accept: ".zip" });
   const url = h("input", { type: "text", placeholder: "https://…/New-Edwin.zip (optional)", value: st.settings.update_source || "" });
