@@ -2,7 +2,7 @@
 // order, and the quick-action buttons. Saved for everyone, for one person (their HUD follows them), or just this
 // device. Edwin can change it too ("Edwin, make the HUD red").
 import { $, $$, h, api, toast } from "./ui.js";
-import { setReactorTheme } from "./reactor.js";
+import { setReactorTheme, DESIGNS } from "./reactor.js";
 import { initWidgets, syncWidgets, catalog, loadModes, setModeListener, openModeEditor, setBaseTheme } from "./widgets_ui.js";
 
 export const DEFAULT_QUICK = [
@@ -398,7 +398,8 @@ export function openHudEditor(initial) {
     h("label", {}, "Density", seg("density", [["comfortable", "Comfortable"], ["compact", "Compact"]])),
     h("label", {}, "Clock", seg("clock", [["auto", "Automatic"], ["12", "12-hour"], ["24", "24-hour"]])),
     h("h3", {}, "Reactor"),
-    h("label", {}, "Style", seg("reactor", [["rings", "Arc reactor"], ["minimal", "Minimal"], ["orb", "Orb"]])),
+    h("label", {}, "Design (Edwin's own reactor; each agent has its own in the ✎ editor)", h("select", { "aria-label": "Reactor design", onchange: (e) => { draft.reactor = e.target.value; live(); } },
+      ...DESIGNS.map(([v, l]) => h("option", { value: v, selected: draft.reactor === v }, l)))),
     h("label", {}, "Size", seg("reactorSize", [["s", "Small"], ["m", "Medium"], ["l", "Large"], ["hidden", "Hidden"]])),
     h("h3", {}, "Layout"),
     h("label", {}, "Columns (computer screens)", seg("layout", [["classic", "Status · centre · chat"], ["mirror", "Mirrored"], ["focus", "No status column"]])),

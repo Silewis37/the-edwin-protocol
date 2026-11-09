@@ -91,7 +91,7 @@ def tools(edwin) -> list[Tool]:
         Tool("hud_customize", "Change how the HUD looks. theme: arc (blue) | hotrod (red) | friday (purple) | emerald "
              "(green) | amber (gold) | ocean | ghost (white); accent: '#RRGGBB'; font: saira | rajdhani | orbitron | "
              "exo | oxanium | system; zoom 0.8–1.4 (text size); glow 0–1.5; background grid | glow | scan | plain; "
-             "reactor rings | minimal | orb; reactorSize s | m | l | hidden; layout classic | mirror | focus (no "
+             "reactor rings | minimal | orb | hex | radar | atom | gauge | pulse | star; reactorSize s | m | l | hidden; layout classic | mirror | focus (no "
              "status column); density comfortable | compact; clock auto | 12 | 24; hide/show panels by name (systems, "
              "presence, contacts, power, tracking, coming up, brief, monitor, today, memory, map, automations); "
              "show_quick; add_widgets / remove_widgets (HUD tiles for integrations); just_me = only this person's HUD; "

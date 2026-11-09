@@ -1,10 +1,25 @@
-## GitHub — setup guide
+# GitHub
 
-**What it does:** your notifications, issues assigned to you, pull requests awaiting your review, repository info and searches.
+Edwin can list your repositories and read issues, pull requests, commits, files, READMEs, releases, Actions runs and (with a classic token) your notifications. He only reads; he never pushes or changes anything.
 
-**Setup (3 minutes)**
-1. github.com → your avatar → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
-2. Name "Edwin", choose an expiry, **Repository access**: the repos you want (or all), **Permissions**: *Issues: Read*, *Pull requests: Read*, *Metadata: Read* (and *Notifications* under account permissions if shown). **Generate** → copy.
-3. Edwin → Settings → **Integrations** → *GitHub* → paste into **Token** → Save → switch **on**.
+## Make a token
+**Fine-grained token (recommended)**
+1. Go to **github.com/settings/tokens** → **Fine-grained tokens** → **Generate new token**.
+2. Name it "Edwin", pick an expiry, and under **Repository access** choose **All repositories** (or *Only select repositories* and pick them). If you choose *Public repositories*, Edwin can't see your private ones.
+3. Under **Permissions → Repository permissions** set **Contents**, **Issues**, **Pull requests**, **Metadata** and **Actions** to **Read-only**.
+4. Generate and copy the token (it starts with `github_pat_`).
 
-**Test it:** "Any GitHub notifications?" · "What PRs need my review?" · "How many stars does anthropics/anthropic-sdk-python have?"
+Fine-grained tokens can't read GitHub notifications — that's GitHub's rule. If you want "what are my GitHub notifications?", use a classic token instead.
+
+**Classic token**
+1. **github.com/settings/tokens** → **Tokens (classic)** → **Generate new token (classic)**.
+2. Tick **repo** (and **notifications** if you want your inbox). Generate and copy it (starts with `ghp_`).
+
+## Add it to Edwin
+Settings → Integrations → **GitHub** → Setup & settings → paste the token → **Save** → **Test**. The test says who the token belongs to and how many repositories it can see. If it says 0, change *Repository access* on the token.
+
+## Try
+- "What are my GitHub repos?"
+- "Any open pull requests on the-edwin-protocol?"
+- "Did the last build pass?" (Actions runs)
+- "Show me the README of the-edwin-protocol."

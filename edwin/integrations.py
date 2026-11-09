@@ -199,8 +199,12 @@ CATALOG: list[Integration] = [
     Integration("todoist", "Todoist", "Business", "Read, add and complete tasks.", needs=["todoist_token"],
                 setup="Todoist → Settings → Integrations → Developer → copy API token.",
                 fields=[F("todoist_token", "API token", "secret")]),
-    Integration("github", "GitHub", "Business", "Notifications, issues, pull requests and repository info.",
-                needs=["github_token"], setup="github.com/settings/tokens → Fine-grained token → read-only access.",
+    Integration("github", "GitHub", "Business", "Your repositories, issues, pull requests, commits, files, releases, "
+                "Actions runs and notifications.",
+                needs=["github_token"], setup="github.com/settings/tokens → **Fine-grained token**: Repository access = "
+                "*All repositories* (or pick some), Permissions → Contents, Issues, Pull requests, Metadata and Actions = "
+                "*Read-only*. Or a **classic token** with the `repo` scope (add `notifications` to read your GitHub "
+                "inbox; fine-grained tokens can't). Paste it below, Save, then press **Test**.",
                 fields=[F("github_token", "Token", "secret")]),
 
     # ── Home ────────────────────────────────────────────────────────

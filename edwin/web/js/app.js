@@ -9,7 +9,7 @@ import { applyBrand } from "./brand.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
 import { initHud, openHudEditor, reloadHud, getHud, DEFAULT_QUICK } from "./hud_custom.js";
-import { loadModes } from "./widgets_ui.js";
+import { loadModes, activeMode, switchMode, setAgentsState } from "./widgets_ui.js";
 import { initExtras, onEvent as extrasEvent, startLive, stopLive, liveActive, callExtras, callLine } from "./extras_ui.js";
 
 const LS = {
@@ -444,6 +444,7 @@ function setStandby(on) {
 }
 
 function setVisual() {
+  setAgentsState(S.standby || !S.connected ? "offline" : "idle");    // the agents beside the reactor follow standby
   let s = "idle", label = "Ready";
   if (!S.connected) { s = "offline"; label = "Offline — reconnecting"; }
   else if (S.standby && !S.speaking) { s = "offline"; label = `Standby — say “${cap(S.state?.settings?.wake_word || "Edwin")}, wake up”`; }
@@ -783,11 +784,14 @@ export function renderQuick(list) {
   }
 }
 
-function renderPersonas(meta) {
+let lastMeta = {};
+function renderPersonas(meta = lastMeta) {
+  lastMeta = meta;
   const sel = $("#persona-select");
   sel.innerHTML = "";
-  sel.append(h("option", { value: "" }, "Default"), ...(S.state?.settings?.personas || []).map((p) => h("option", { value: p.name, selected: meta.persona === p.name }, p.name)));
-  sel.onchange = () => api(`/api/sessions/${encodeURIComponent(S.session)}/meta`, { method: "POST", body: { persona: sel.value } }).then(() => toast(sel.value ? `${sel.value} persona on` : "Default persona"));
+  const act = activeMode()?.name || "";
+  sel.append(h("option", { value: "" }, "Normal"), ...(S.state?.settings?.personas || []).map((p) => h("option", { value: p.name, selected: act === p.name }, p.agent ? `${p.agent} (${p.name})` : p.name)));
+  sel.onchange = () => switchMode(sel.value);       // one active agent per person, same as the chips
   $("#btn-project").onclick = async () => {
     const cur = meta.instructions || "";
     const v = prompt("Standing instructions for this conversation (like a Project): goals, context, style.", cur);
@@ -796,6 +800,8 @@ function renderPersonas(meta) {
     meta.instructions = v; toast("Instructions saved");
   };
 }
+
+document.addEventListener("edwin-mode", () => { if ($("#persona-select")) renderPersonas(); });
 
 const ctx = { get state() { return S.state; }, profile: () => S.profile || "", renderQuick: (l) => renderQuick(l), reactor, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); reloadHud(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
 

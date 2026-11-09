@@ -66,6 +66,20 @@ async def main():
     await e.voice.run_turn(Cl(), "Forge", owner)
     assert "called by name as Forge" in seen[-1] and M.active_name(owner) == "Coding"
 
+    # "Edwin, …" while an agent is active goes back to Edwin; a reply after a switch is told who it is now
+    assert M.active_name(owner) == "Coding"
+    e.sessions.set_meta("s5", speaker_agent="Forge")
+    await e.voice.run_turn(Cl(), "Edwin, what time is it?", owner)
+    assert M.active_name(owner) == "" and seen[-1] == "what time is it?"
+    assert e.voice.callout("Edwin what's up", owner, voice=True) == "Edwin what's up"     # already Edwin: no change
+    assert "not one of the agents" in e.dynamic_context(owner, "s5")
+    M.set_active(owner, "Coding")
+    assert e.voice.callout("hey Edwin, lights", owner, voice=True) == "hey Edwin, lights" and M.active_name(owner) == ""
+    # designs: every built-in agent looks different
+    looks = {(m.get("reactor"), m.get("color")) for m in M.all() if m["name"] in ("Coding", "Business", "Research", "Home", "Tutor", "Fun mode", "Analyst")}
+    assert len(looks) == 7 and M.get("Coding")["reactor"] == "hex" and M.get("Research")["reactor"] == "atom"
+    M.set_active(owner, "Coding")
+
     # renaming agents: unique, and never the assistant's own name
     mods = M.all()
     mods[[x["name"] for x in mods].index("Coding")]["agent"] = "Ledger"

@@ -830,6 +830,14 @@ function integCard(i, st) {
   if (flds.children.length) details.append(flds, h("button", { class: "btn small primary", style: "margin-top:10px", onclick: async () => {
     await api(`/api/integrations/${i.id}`, { method: "POST", body: { fields: local } }); toast(`${i.name} saved`); render();
   } }, "Save"));
+  if (i.id === "github") {
+    const out = h("p", { class: "tiny", style: "margin-top:8px" });
+    details.append(h("button", { class: "btn small", style: "margin-top:8px", onclick: async () => {
+      out.textContent = "Checking…";
+      const r = await api(`/api/integrations/github/test`, { method: "POST" });
+      out.textContent = r.message + (r.repos?.length ? ` First few: ${r.repos.slice(0, 6).join(", ")}` : "");
+      out.style.color = r.ok ? "var(--ok)" : "var(--alert)"; } }, "Test"), out);
+  }
   if (i.id === "google") details.append(googleAccounts(st.oauth.google_accounts || []));
   if (i.id === "phone") details.append(phoneBox());
   if (i.id === "quickbooks") details.append(oauthBox("quickbooks", st.oauth.quickbooks, "Connect QuickBooks"), qbManual());

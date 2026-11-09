@@ -228,6 +228,15 @@ async def set_integration(iid: str, request: Request):
     return {"ok": True, "integrations": integrations.status(edwin.settings)}
 
 
+@app.post("/api/integrations/{iid}/test")
+async def test_integration(iid: str, request: Request):
+    """Checks an integration's credentials for real (GitHub for now)."""
+    authed(request)
+    if iid == "github" and getattr(edwin, "github", None):
+        return await edwin.github.check()
+    return {"ok": False, "message": "No test for this integration yet."}
+
+
 @app.get("/api/guides/{gid}")
 async def guide(gid: str, request: Request):
     authed(request)

@@ -78,26 +78,6 @@ def tools(edwin) -> list[Tool]:
         r = await edwin.http.post(f"{TD}/tasks/{a['id']}/close", headers=td_h())
         return "Completed." if r.status_code < 300 else ToolResult(f"Todoist error {r.status_code}", is_error=True)
 
-    # ── GitHub ──────────────────────────────────────────────────────
-    async def gh(a, ctx):
-        h = {"Authorization": f"Bearer {s().github_token}", "Accept": "application/vnd.github+json"}
-        what = a["what"]
-        if what == "notifications":
-            r = await edwin.http.get("https://api.github.com/notifications", headers=h)
-            return "\n".join(f"- [{n['repository']['full_name']}] {n['subject']['type']}: {n['subject']['title']}"
-                             for n in r.json()[:30]) or "No notifications."
-        if what in ("issues", "pulls"):
-            q = a.get("query") or ("is:open assignee:@me" if what == "issues" else "is:open is:pr review-requested:@me")
-            if what == "pulls" and "is:pr" not in q:
-                q += " is:pr"
-            r = await edwin.http.get("https://api.github.com/search/issues", headers=h, params={"q": q, "per_page": 20})
-            return "\n".join(f"- {i['title']} ({i['html_url']})" for i in r.json().get("items", [])) or "None."
-        if what == "repo":
-            r = await edwin.http.get(f"https://api.github.com/repos/{a['query']}", headers=h)
-            j = r.json()
-            return f"{j.get('full_name')}: ★{j.get('stargazers_count')} · {j.get('open_issues_count')} open issues · {j.get('description')}"
-        return ToolResult("what = notifications | issues | pulls | repo", is_error=True)
-
     preview = lambda a: f"{a.get('to', '')}\n{a.get('subject', '')}\n\n{a.get('text', a.get('body', ''))}"  # noqa
     return [
         Tool("telegram_send", "Send a Telegram message to the owner (or an allowed chat).",
@@ -119,7 +99,5 @@ def tools(edwin) -> list[Tool]:
              todo_add, group="todoist"),
         Tool("todo_complete", "Complete a Todoist task by id.", schema({"id": {"type": "string"}}, ["id"]), todo_done,
              group="todoist"),
-        Tool("github", "GitHub: notifications, issues (search query), pulls, or repo info (query='owner/repo').",
-             schema({"what": {"type": "string", "enum": ["notifications", "issues", "pulls", "repo"]},
-                     "query": {"type": "string"}}, ["what"]), gh, group="github"),
+
     ]

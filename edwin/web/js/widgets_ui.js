@@ -1,7 +1,7 @@
 // HUD widgets (a tile per integration, chosen in the customizer) and modes / agents (chips under the reactor,
 // each with its own reactor colour, editable right here).
 import { $, $$, h, api, toast, timeAgo } from "./ui.js";
-import { Reactor } from "./reactor.js";
+import { Reactor, DESIGNS } from "./reactor.js";
 
 let C = null;
 const timers = new Map();
@@ -76,6 +76,12 @@ const rgbOf = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m)
 let BASE = { ice: null, arc: null, style: "rings" };
 export function setBaseTheme(t) { BASE = t; drawAgents(); if (MODES.modes.length) drawChips(); }
 const sides = {};
+let sideState = "idle";
+// standby / offline: the agents beside the main reactor power down with it
+export function setAgentsState(st) {
+  sideState = st === "offline" ? "offline" : "idle";
+  for (const s of Object.values(sides)) s.reactor.setState(sideState);
+}
 function drawAgents() {
   const wrap = $(".reactor-wrap");
   if (!wrap || !MODES.recent) return;
@@ -93,7 +99,7 @@ function drawAgents() {
       const el = h("button", { type: "button", class: `agent-side ${side}`, onclick: () => s.agent != null && switchMode(s.agent) }, cv, lab);
       wrap.prepend(el);
       s = sides[side] = { el, lab, reactor: new Reactor(cv, {}) };
-      s.reactor.setState("idle");
+      s.reactor.setState(sideState);
     }
     s.el.hidden = !a;
     if (!a) return;
@@ -115,6 +121,7 @@ function drawChips() {
     onclick: () => switchMode(name) }, h("i", {}), name || "Normal");
   bar.append(chip("", ""), ...MODES.modes.map((m) => chip(m.name, m.color || "")),
     h("button", { type: "button", class: "mode-chip edit", title: "Create and edit modes", "aria-label": "Edit modes", onclick: () => openModeEditor() }, "✎"));
+  document.dispatchEvent(new CustomEvent("edwin-mode"));
 }
 export async function switchMode(name) {
   const r = await api("/api/modes", { method: "POST", body: { active: name, person: C?.profile?.() || "" } });
@@ -142,8 +149,8 @@ export async function openModeEditor() {
             h("input", { type: "text", value: m.agent || "", size: 10, placeholder: "e.g. Forge", oninput: (e) => { m.agent = e.target.value; } })),
           h("label", {}, "Reactor", h("input", { type: "color", value: m.color || "#8FE3FF", oninput: (e) => { m.color = e.target.value; e.target.closest(".mode-card").style.setProperty("--mc", m.color); } })),
           h("label", {}, "Core", h("input", { type: "color", value: m.core || "#E8FBFF", oninput: (e) => { m.core = e.target.value; } })),
-          h("label", {}, "Style", h("select", { onchange: (e) => { m.reactor = e.target.value; } },
-            ...[["", "Keep my HUD's"], ["rings", "Arc reactor"], ["minimal", "Minimal"], ["orb", "Orb"]].map(([v, l]) => h("option", { value: v, selected: (m.reactor || "") === v }, l)))),
+          h("label", {}, "Reactor design", h("select", { onchange: (e) => { m.reactor = e.target.value; } },
+            ...[["", "Same as Edwin's"], ...DESIGNS].map(([v, l]) => h("option", { value: v, selected: (m.reactor || "") === v }, l)))),
           h("label", {}, "AI", h("select", { onchange: (e) => { m.model = e.target.value; } },
             ...[["auto", "Automatic"], ["deep", "Deep thinking (Claude)"], ["fast", "Fast"], ["local", "Local AI"]].map(([v, l]) => h("option", { value: v, selected: (m.model || "auto") === v }, l)))),
           h("button", { class: "btn small danger", type: "button", onclick: () => { list.splice(i, 1); draw(); } }, "Delete")),

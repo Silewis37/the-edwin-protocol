@@ -21,7 +21,7 @@ THEME_WORDS = {"blue": "arc", "ice": "arc", "default": "arc", "jarvis": "arc", "
 CHOICES = {
     "font": {"saira", "rajdhani", "orbitron", "exo", "oxanium", "system"},
     "density": {"comfortable", "compact"}, "background": {"grid", "glow", "scan", "plain"},
-    "reactor": {"rings", "minimal", "orb"}, "reactorSize": {"s", "m", "l", "hidden"},
+    "reactor": {"rings", "minimal", "orb", "hex", "radar", "atom", "gauge", "pulse", "star"}, "reactorSize": {"s", "m", "l", "hidden"},
     "layout": {"classic", "mirror", "focus"}, "clock": {"auto", "12", "24"},
 }
 PANELS = {"panel-systems", "panel-presence", "panel-contacts", "panel-power", "panel-tracking", "panel-upcoming",

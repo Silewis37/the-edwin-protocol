@@ -430,6 +430,11 @@ class Edwin:
             self.db.kv_set("inbox", box)
         meta = self.sessions.meta(session_id)
         pz = self.modes.current(person, session_id)
+        others = [n for n in self.modes.agent_names() if not pz or n != pz.get("agent")]
+        if not pz and others:
+            extra.append(f"# You are {self.name_for(person)} (normal mode) — not one of the agents ({', '.join(others)}). "
+                         "Earlier replies in this conversation may have come from one of them: don't continue as them "
+                         "or sign as them.")
         if pz:
             who = (f" — you are the agent called {pz['agent']} (introduce yourself as {pz['agent']}, "
                    f"{self.settings.assistant_name}'s {pz['name'].lower()} agent)") if pz.get("agent") else ""

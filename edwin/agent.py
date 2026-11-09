@@ -170,6 +170,16 @@ class Agent:
             tag = "[system event] "
         elif e.people.count() > 1 or person.role == "guest" or source == "voice":
             tag = f"[{person.name}{' · voice' if source == 'voice' else ''}] "
+        if getattr(e, "modes", None) and not internal:
+            # who's answering changed since this conversation's last turn (e.g. Forge → Edwin): say so right in the
+            # message, because local models follow the conversation more than the system prompt
+            who = e.modes.label(e.modes.current(person, sid))
+            meta = e.sessions.meta(sid)
+            if meta.get("speaker_agent") and meta["speaker_agent"] != who:
+                tag = (f"[Switched: you are now {who}, not {meta['speaker_agent']}. Answer as {who} from here on; "
+                       f"don't introduce yourself as {meta['speaker_agent']}.] ") + tag
+            if meta.get("speaker_agent") != who:
+                e.sessions.set_meta(sid, speaker_agent=who)
         content: list[dict] = []
         for img in images or []:
             content.append(img)

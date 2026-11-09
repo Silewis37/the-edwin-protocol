@@ -301,6 +301,12 @@ class VoicePipeline:
         m, rest = modes.callout(text, person)
         if not m:
             return text
+        if m.get("normal"):              # "Edwin, …" while an agent is active → back to Edwin himself
+            if not modes.active_name(person):
+                return text
+            modes.set_active(person, "")
+            return text if voice else (rest or f"(You were just called by name as {e.name_for(person)}. Greet them "
+                                                "in one short sentence.)")
         if modes.active_name(person) != m["name"]:
             modes.set_active(person, m["name"])
         if voice:      # keep a wake word in front so the usual wake-word handling still sees it was for him

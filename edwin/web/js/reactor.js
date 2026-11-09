@@ -11,6 +11,99 @@ export function setReactorTheme({ ice, arc, style, glow } = {}) {
 }
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
+// Reactor designs besides the classic arc reactor ("rings") — each has its own silhouette so agents are told apart
+// at a glance: hex (Forge), gauge (Ledger), atom (Atlas), orb (Hearth), pulse (Sage), star (Spark), radar (Vector).
+export const DESIGNS = [["rings", "Arc reactor"], ["minimal", "Minimal ring"], ["orb", "Orb"], ["hex", "Hex core"],
+  ["radar", "Radar"], ["atom", "Atom"], ["gauge", "Gauge"], ["pulse", "Pulse waves"], ["star", "Star"]];
+const poly = (g, cx, cy, r, n, rot) => {
+  g.beginPath();
+  for (let k = 0; k <= n; k++) { const a = rot + (k * Math.PI * 2) / n; k ? g.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r) : g.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+};
+const FRAMES = {
+  hex(g, { cx, cy, R, base, alive, t, d }) {
+    g.lineWidth = 2.5 * d; g.strokeStyle = rgba(base, alive ? 0.6 : 0.25);
+    poly(g, cx, cy, R * 0.93, 6, -Math.PI / 2 + t * 0.06); g.stroke();
+    g.lineWidth = 1 * d; g.strokeStyle = rgba(base, alive ? 0.25 : 0.1);
+    poly(g, cx, cy, R * 0.86, 6, -Math.PI / 2 + t * 0.06); g.stroke();
+    for (let k = 0; k < 6; k++) {                    // rotating hex segments
+      const a0 = -Math.PI / 2 - t * 0.35 + (k * Math.PI) / 3, a1 = a0 + Math.PI / 3 * 0.55;
+      g.strokeStyle = rgba(base, (alive ? 0.55 : 0.2) * (k % 2 ? 0.5 : 1)); g.lineWidth = 5 * d;
+      g.beginPath(); g.moveTo(cx + Math.cos(a0) * R * 0.72, cy + Math.sin(a0) * R * 0.72);
+      g.lineTo(cx + Math.cos(a1) * R * 0.72, cy + Math.sin(a1) * R * 0.72); g.stroke();
+    }
+  },
+  radar(g, { cx, cy, R, base, alive, t, d }) {
+    g.lineWidth = 1 * d;
+    for (const r of [0.92, 0.72, 0.52]) { g.strokeStyle = rgba(base, alive ? 0.35 : 0.15); g.beginPath(); g.arc(cx, cy, R * r, 0, Math.PI * 2); g.stroke(); }
+    g.strokeStyle = rgba(base, alive ? 0.2 : 0.08);
+    g.beginPath(); g.moveTo(cx - R * 0.92, cy); g.lineTo(cx + R * 0.92, cy); g.moveTo(cx, cy - R * 0.92); g.lineTo(cx, cy + R * 0.92); g.stroke();
+    if (!alive) return;
+    const a = t * 1.1;
+    for (let k = 0; k < 30; k++) {                   // sweep with a fading tail
+      g.strokeStyle = rgba(base, 0.5 * (1 - k / 30)); g.lineWidth = 3 * d;
+      const b = a - k * 0.025;
+      g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(b) * R * 0.92, cy + Math.sin(b) * R * 0.92); g.stroke();
+    }
+    for (const [ba, br] of [[0.7, 0.62], [2.4, 0.8], [4.1, 0.45], [5.3, 0.7]]) {
+      const age = ((a - ba) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      g.fillStyle = rgba(base, Math.max(0, 1 - age / 3));
+      g.beginPath(); g.arc(cx + Math.cos(ba) * R * br, cy + Math.sin(ba) * R * br, 3.5 * d, 0, Math.PI * 2); g.fill();
+    }
+  },
+  atom(g, { cx, cy, R, base, ARC, alive, t, d }) {
+    for (let k = 0; k < 3; k++) {
+      const rot = (k * Math.PI) / 3 + t * 0.08;
+      g.save(); g.translate(cx, cy); g.rotate(rot);
+      g.strokeStyle = rgba(base, alive ? 0.45 : 0.18); g.lineWidth = 1.8 * d;
+      g.beginPath(); g.ellipse(0, 0, R * 0.9, R * 0.33, 0, 0, Math.PI * 2); g.stroke();
+      if (alive) {
+        const e = t * (1.4 + k * 0.3) + k * 2;
+        g.fillStyle = rgba(ARC, 0.95);
+        g.beginPath(); g.arc(Math.cos(e) * R * 0.9, Math.sin(e) * R * 0.33, 4.5 * d, 0, Math.PI * 2); g.fill();
+      }
+      g.restore();
+    }
+  },
+  gauge(g, { cx, cy, R, base, ARC, lv, alive, t, d }) {
+    const a0 = Math.PI * 0.75, span = Math.PI * 1.5;
+    g.lineWidth = 6 * d; g.strokeStyle = rgba(base, alive ? 0.22 : 0.1);
+    g.beginPath(); g.arc(cx, cy, R * 0.86, a0, a0 + span); g.stroke();
+    const v = alive ? Math.min(1, 0.35 + lv * 0.6 + Math.sin(t * 0.6) * 0.08) : 0.05;
+    g.strokeStyle = rgba(base, alive ? 0.7 : 0.2);
+    g.beginPath(); g.arc(cx, cy, R * 0.86, a0, a0 + span * v); g.stroke();
+    for (let i = 0; i <= 30; i++) {
+      const a = a0 + (span * i) / 30, major = i % 5 === 0;
+      g.strokeStyle = rgba(base, major ? 0.6 : 0.25); g.lineWidth = (major ? 2 : 1) * d;
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * R * (major ? 0.68 : 0.72), cy + Math.sin(a) * R * (major ? 0.68 : 0.72));
+      g.lineTo(cx + Math.cos(a) * R * 0.76, cy + Math.sin(a) * R * 0.76); g.stroke();
+    }
+    const na = a0 + span * v;                          // needle
+    g.strokeStyle = rgba(ARC, alive ? 0.9 : 0.3); g.lineWidth = 2.5 * d;
+    g.beginPath(); g.moveTo(cx + Math.cos(na) * R * 0.36, cy + Math.sin(na) * R * 0.36);
+    g.lineTo(cx + Math.cos(na) * R * 0.8, cy + Math.sin(na) * R * 0.8); g.stroke();
+  },
+  pulse(g, { cx, cy, R, base, alive, t, d }) {
+    for (let k = 0; k < 4; k++) {
+      const p = alive ? ((t * 0.35 + k / 4) % 1) : 0.25 + k * 0.2;
+      g.strokeStyle = rgba(base, (alive ? 0.55 : 0.18) * (1 - p)); g.lineWidth = (3 - p * 2) * d;
+      g.beginPath(); g.arc(cx, cy, R * (0.4 + p * 0.55), 0, Math.PI * 2); g.stroke();
+    }
+    g.strokeStyle = rgba(base, alive ? 0.4 : 0.15); g.lineWidth = 1 * d;
+    g.beginPath(); g.arc(cx, cy, R * 0.95, 0, Math.PI * 2); g.stroke();
+  },
+  star(g, { cx, cy, R, base, alive, t, d }) {
+    for (const [r, n, sp, al] of [[0.92, 8, 0.12, 0.5], [0.78, 12, -0.2, 0.28]]) {
+      g.strokeStyle = rgba(base, alive ? al : al * 0.4); g.lineWidth = 1.6 * d;
+      g.beginPath();
+      for (let k = 0; k <= n * 2; k++) {
+        const a = -Math.PI / 2 + t * sp + (k * Math.PI) / n, rr = R * (k % 2 ? r * 0.72 : r);
+        k ? g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : g.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      }
+      g.closePath(); g.stroke();
+    }
+  },
+};
+
 export class Reactor {
   constructor(canvas, theme = null) {
     this.theme = theme;      // null = follow the HUD theme
@@ -65,8 +158,11 @@ export class Reactor {
 
     g.lineCap = "round";
     if (STYLE === "orb") return this.drawOrb(g, cx, cy, R, base, lv, t, st, alive);
+    const classic = STYLE === "rings" || STYLE === "minimal" || !FRAMES[STYLE];
+    const spin = st === "thinking" ? 3.2 : st === "listening" ? 1.6 : st === "speaking" ? 1.3 : 1;
+    if (!classic) FRAMES[STYLE](g, { cx, cy, R, base, ARC, lv, t: t * spin, st, alive, d: this.d });
     // outer tick ring
-    const ticks = STYLE === "minimal" ? 0 : 120;
+    const ticks = !classic || STYLE === "minimal" ? 0 : 120;
     for (let i = 0; i < ticks; i++) {
       const a = (i / ticks) * Math.PI * 2 + t * 0.05;
       const major = i % 10 === 0;
@@ -77,12 +173,11 @@ export class Reactor {
     }
 
     // segmented rotating arcs
-    const arcs = STYLE === "minimal" ? [{ r: 0.8, segs: 1, w: 1.5, speed: 0.1, len: 0.96, a: 0.4 }] : [
+    const arcs = !classic ? [] : STYLE === "minimal" ? [{ r: 0.8, segs: 1, w: 1.5, speed: 0.1, len: 0.96, a: 0.4 }] : [
       { r: 0.8, segs: 3, w: 3, speed: 0.25, len: 0.55, a: 0.55 },
       { r: 0.72, segs: 8, w: 1.5, speed: -0.4, len: 0.6, a: 0.35 },
       { r: 0.64, segs: 2, w: 6, speed: 0.15, len: 0.25, a: 0.25 },
     ];
-    const spin = st === "thinking" ? 3.2 : st === "listening" ? 1.6 : st === "speaking" ? 1.3 : 1;
     for (const ar of arcs) {
       const step = (Math.PI * 2) / ar.segs;
       g.strokeStyle = rgba(base, ar.a * (alive ? 1 : 0.5));
@@ -129,15 +224,20 @@ export class Reactor {
     g.fillStyle = core; g.beginPath(); g.arc(cx, cy, R * 0.34 * pulse, 0, Math.PI * 2); g.fill();
     g.strokeStyle = rgba(ARC, alive ? 0.8 : 0.25); g.lineWidth = 1.5 * this.d;
     g.beginPath(); g.arc(cx, cy, R * 0.2, 0, Math.PI * 2); g.stroke();
-    // triangle hint of the Mk VI reactor
+    // centre emblem: the Mk VI triangle for the classic reactor, a different shape for each other design
     g.strokeStyle = rgba(ARC, alive ? 0.35 : 0.12); g.lineWidth = 1 * this.d;
-    g.beginPath();
-    for (let k = 0; k < 3; k++) {
-      const a = -Math.PI / 2 + (k * Math.PI * 2) / 3 + t * 0.05;
-      const px = cx + Math.cos(a) * R * 0.3, py = cy + Math.sin(a) * R * 0.3;
-      k ? g.lineTo(px, py) : g.moveTo(px, py);
+    const glyph = { hex: [6, 0.27], radar: [4, 0.24], atom: [0, 0], gauge: [4, 0.22], pulse: [0, 0], star: [5, 0.3] }[STYLE];
+    if (!glyph || glyph[0]) {
+      const n = glyph ? glyph[0] : 3, rr = R * (glyph ? glyph[1] : 0.3);
+      g.beginPath();
+      for (let k = 0; k < n * (STYLE === "star" ? 2 : 1); k++) {
+        const a = -Math.PI / 2 + (k * Math.PI * 2) / (n * (STYLE === "star" ? 2 : 1)) + t * 0.05;
+        const r2 = STYLE === "star" && k % 2 ? rr * 0.45 : rr;
+        const px = cx + Math.cos(a) * r2, py = cy + Math.sin(a) * r2;
+        k ? g.lineTo(px, py) : g.moveTo(px, py);
+      }
+      g.closePath(); g.stroke();
     }
-    g.closePath(); g.stroke();
   }
 
   // "Orb": a soft breathing sphere, no rings

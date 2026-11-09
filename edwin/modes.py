@@ -17,17 +17,17 @@ if TYPE_CHECKING:
 CALLSIGNS = {"coding": "Forge", "business": "Ledger", "research": "Atlas", "home": "Hearth", "tutor": "Sage",
              "fun mode": "Spark", "analyst": "Vector", "editor": "Quill", "coach": "Drive"}
 BUILTIN = [
-    {"name": "Coding", "agent": "Forge", "color": "#5CF2B0", "core": "#E6FFF4", "reactor": "minimal", "model": "deep",
+    {"name": "Coding", "agent": "Forge", "color": "#5CF2B0", "core": "#E6FFF4", "reactor": "hex", "model": "deep",
      "areas": ["computers", "web", "everyday", "reminders"],
      "instructions": "You are in CODING mode: act as a senior software engineer. Be precise and concise. Read files "
                      "before changing them, show code in fenced blocks after the --- line, explain the why in one or "
                      "two spoken sentences, run Python to verify when it helps, and never guess an API: check it."},
-    {"name": "Business", "agent": "Ledger", "color": "#FFB547", "core": "#FFF1D6", "reactor": "rings", "model": "auto",
+    {"name": "Business", "agent": "Ledger", "color": "#FFB547", "core": "#FFF1D6", "reactor": "gauge", "model": "auto",
      "areas": ["business", "email", "calendar", "contacts", "reminders", "calls", "messages", "everyday"],
      "instructions": "You are in BUSINESS mode: a sharp chief of staff. Lead with numbers and decisions, keep a "
                      "professional tone, flag risks and deadlines, draft emails in the owner's voice, and summarise "
                      "QuickBooks and inbox data into clear next actions."},
-    {"name": "Research", "agent": "Atlas", "color": "#4DA8FF", "core": "#DDEEFF", "reactor": "rings", "model": "deep",
+    {"name": "Research", "agent": "Atlas", "color": "#4DA8FF", "core": "#DDEEFF", "reactor": "atom", "model": "deep",
      "areas": [],
      "instructions": "You are in RESEARCH mode: search widely, compare sources, quantify, note disagreements and "
                      "uncertainty, and always cite sources after the --- line. Prefer primary sources."},
@@ -37,6 +37,13 @@ BUILTIN = [
                      "who's where. Keep answers short enough to hear across a room."},
 ]
 MODELS = ("auto", "deep", "fast", "local")
+DESIGNS = ("rings", "minimal", "orb", "hex", "radar", "atom", "gauge", "pulse", "star")   # reactor.js draws these
+# each built-in agent gets its own reactor design and colour, so they're told apart at a glance
+STYLES = {"coding": ("hex", "#5CF2B0", "#E6FFF4"), "business": ("gauge", "#FFB547", "#FFF1D6"),
+          "research": ("atom", "#4DA8FF", "#DDEEFF"), "home": ("orb", "#B79CFF", "#F1EAFF"),
+          "tutor": ("pulse", "#9BE15D", "#F0FFE0"), "fun mode": ("star", "#FF7AD9", "#FFE6F7"),
+          "analyst": ("radar", "#00E5FF", "#E0FCFF"), "editor": ("minimal", "#F2E6C9", "#FFFFFF"),
+          "coach": ("gauge", "#FF8A3D", "#FFE9D9")}
 ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "memory_save", "memory_search", "memory_update",
           "memory_forget", "notify", "standby", "conversation_clear", "hud_customize", "morning_brief",
           "background_task", "system_status"}
@@ -51,7 +58,7 @@ def clean(m: dict) -> dict:
     for k in ("color", "core"):
         if isinstance(m.get(k), str) and HEX.match(m[k]):
             out[k] = m[k].upper()
-    if m.get("reactor") in ("rings", "minimal", "orb"):
+    if m.get("reactor") in DESIGNS:
         out["reactor"] = m["reactor"]
     out["model"] = m.get("model") if m.get("model") in MODELS else "auto"
     from .access import AREAS
@@ -75,6 +82,19 @@ class Modes:
             from .config import update_settings
             update_settings({"personas": ps})
             db.kv_set("modes_named", True)
+        if not db.kv_get("modes_styled", False):
+            ps = [dict(p) for p in self.edwin.settings.personas or []]
+            for p in ps:
+                st = STYLES.get(p.get("name", "").lower())
+                if not st:
+                    continue
+                if p.get("reactor") in (None, "", "rings", "minimal") and not p.get("reactor_custom"):
+                    p["reactor"] = st[0]
+                if not p.get("color"):
+                    p["color"], p["core"] = st[1], st[2]
+            from .config import update_settings
+            update_settings({"personas": ps})
+            db.kv_set("modes_styled", True)
         if db.kv_get("modes_seeded", False):
             return
         have = {p.get("name", "").lower() for p in self.edwin.settings.personas or []}
@@ -157,7 +177,8 @@ class Modes:
         Also '<mode> agent, …'. Only when agent call-outs are on."""
         if not self.edwin.settings.agent_callout or not text:
             return None, text
-        pats = []
+        pats = [({"name": "", "normal": True}, n) for n in
+                {self.edwin.settings.assistant_name, self.edwin.name_for(person)} if n]
         for m in self.all():
             words = [m["agent"]] if m.get("agent") else []
             words.append(m["name"] + " agent")
@@ -175,12 +196,9 @@ class Modes:
         return None, text
 
     def current(self, person: "Person | None", session_id: str = "") -> dict | None:
-        """The conversation's own mode if it pinned one, otherwise the person's active mode."""
-        meta = self.edwin.sessions.meta(session_id) if session_id else {}
-        if meta.get("persona"):
-            m = self.get(meta["persona"])
-            if m:
-                return m
+        """The person's active mode (None = the normal assistant)."""
+        # One active agent per person (chips, side reactors, thread header, voice). Older versions could pin a
+        # persona to a single conversation; that's ignored now so switching always takes effect everywhere.
         return self.get(self.active_name(person))
 
     def filter_tools(self, mode: dict | None, specs: list[dict]) -> list[dict]:
