@@ -38,14 +38,35 @@ export const PANELS = {
 export const DEFAULTS = {
   theme: "arc", accent: THEMES.arc.accent, core: THEMES.arc.core, font: "saira", zoom: 1, density: "comfortable",
   background: "grid", glow: 1, reactor: "rings", reactorSize: "m", layout: "classic", clock: "auto",
-  showQuick: true, quick: DEFAULT_QUICK, hidden: [], order: { rail: [], deck: [] },
-  showModes: true, showAgents: true, widgets: [],
+  showQuick: true, quick: DEFAULT_QUICK, hidden: [], order: { rail: [], deck: [], left: [], right: [] },
+  showModes: true, showAgents: true, widgets: [], zones: {}, sizes: {},
 };
+// Where panels and widgets can live: the status column, either side of the reactor, or the tiles below it.
+export const ZONES = [["rail", "Status column"], ["left", "Left of the reactor"], ["right", "Right of the reactor"], ["deck", "Below the reactor"]];
+export const SIZES = [["s", "Small"], ["m", "Medium"], ["l", "Large"], ["xl", "Full width"]];
+const ZONE_EL = { rail: "#pane-rail", left: "#zone-left", right: "#zone-right", deck: "#deck" };
+const WIDE = new Set(["tile-brief", "tile-map"]);     // full width unless the user picks a size
+export const sizeOf = (c, id) => (SIZES.some(([x]) => x === c.sizes?.[id]) ? c.sizes[id] : WIDE.has(id) ? "xl" : "m");
 let modeOverride = null;              // the active mode's reactor colours (Coding = green, Business = gold…)
 let CAT = [];
 const wLabel = (w) => { const c = CAT.find((x) => x.type === w.type); return (c?.label || w.type) + (w.args && Object.values(w.args).some(Boolean) ? ` (${Object.values(w.args).filter(Boolean).join(", ").slice(0, 24)})` : ""); };
+function allPanels(c) {
+  return [...PANELS.rail.map(([id, l]) => [id, l, "rail"]), ...PANELS.deck.map(([id, l]) => [id, l, "deck"]),
+    ...(c.widgets || []).map((w) => [w.id, wLabel(w), "deck"])];
+}
+export const zoneOf = (c, id, dflt) => (ZONE_EL[c.zones?.[id]] ? c.zones[id] : dflt);
+// {zone: [[id, label], …]} using each panel's chosen zone
 export function panelsOf(c) {
-  return { rail: PANELS.rail, deck: [...PANELS.deck, ...(c.widgets || []).map((w) => [w.id, wLabel(w)])] };
+  const out = { rail: [], left: [], right: [], deck: [] };
+  for (const [id, label, d] of allPanels(c)) out[zoneOf(c, id, d)].push([id, label]);
+  return out;
+}
+function ensureZones() {
+  const wrap = $(".reactor-wrap");
+  if (!wrap || $("#zone-left")) return;
+  const row = h("div", { class: "reactor-row" });
+  wrap.before(row);
+  row.append(h("div", { class: "zone-side", id: "zone-left", "data-zone": "left" }), wrap, h("div", { class: "zone-side", id: "zone-right", "data-zone": "right" }));
 }
 
 let C = null;
@@ -63,6 +84,9 @@ export function normalize(c) {
   const o = { ...clone(DEFAULTS), ...(c || {}) };
   o.order = { rail: [], deck: [], ...(o.order || {}) };
   o.hidden = Array.isArray(o.hidden) ? o.hidden : [];
+  o.order = { rail: [], deck: [], left: [], right: [], ...(o.order || {}) };
+  o.zones = o.zones && typeof o.zones === "object" ? o.zones : {};
+  o.sizes = o.sizes && typeof o.sizes === "object" ? o.sizes : {};
   o.widgets = Array.isArray(o.widgets) ? o.widgets.filter((w) => w && w.id && w.type) : [];
   o.quick = Array.isArray(o.quick) ? o.quick.filter((q) => q && q.label && q.say).slice(0, 12) : clone(DEFAULT_QUICK);
   o.zoom = Math.min(1.4, Math.max(0.8, +o.zoom || 1));
@@ -107,15 +131,29 @@ export function apply(cfg) {
   if (c.layout !== "classic") b.add(`layout-${c.layout}`);
   setReactorTheme({ ice: a, arc: k, style: (mo && mo.reactor) || c.reactor, glow: c.glow });
   syncWidgets(c.widgets);
+  ensureZones();
   for (const [where, list] of Object.entries(panelsOf(c))) {
+    const box = $(ZONE_EL[where]);
     const pos = new Map((c.order[where] || []).map((id, i) => [id, i]));
     list.forEach(([id], i) => {
       const el = document.getElementById(id);
-      if (!el) return;
+      if (!el || !box) return;
+      if (el.parentElement !== box) box.append(el);
       el.style.order = String(pos.has(id) ? pos.get(id) : 100 + i);
       el.classList.toggle("hud-off", c.hidden.includes(id));
+      for (const [sz] of SIZES) el.classList.remove(`size-${sz}`);
+      el.classList.add(`size-${sizeOf(c, id)}`);
     });
   }
+  let sides = false;
+  for (const z of ["left", "right"]) {
+    const box = $(ZONE_EL[z]);
+    const has = panelsOf(c)[z].some(([id]) => !c.hidden.includes(id));
+    sides = sides || has;
+    if (box) box.classList.toggle("has-panels", has);
+  }
+  $(".reactor-row")?.classList.toggle("with-sides", sides);
+  window.dispatchEvent(new Event("resize"));            // maps and charts re-measure after moving
   C?.renderQuick?.(c.quick);
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", "#03080F");
@@ -170,63 +208,87 @@ function arrange(draft, done) {
   const before = clone(draft);
   const tools = [];
   let dragging = null;
-  const syncOrder = (where) => {
-    const box = where === "rail" ? $("#pane-rail") : $("#deck");
-    draft.order[where] = [...box.children].filter((el) => panelsOf(draft)[where].some(([id]) => id === el.id))
-      .sort((x, y) => (+x.style.order || 0) - (+y.style.order || 0)).map((el) => el.id);
+  const zoneIds = (z) => [...$(ZONE_EL[z]).children].filter((el) => panelsOf(draft)[z].some(([id]) => id === el.id))
+    .sort((x, y) => (+x.style.order || 0) - (+y.style.order || 0)).map((el) => el.id);
+  const syncAll = () => { for (const z of Object.keys(ZONE_EL)) draft.order[z] = zoneIds(z); };
+  const place = (id, z, beforeId) => {
+    syncAll();
+    for (const k of Object.keys(draft.order)) draft.order[k] = draft.order[k].filter((x) => x !== id);
+    draft.zones[id] = z;
+    const list = draft.order[z];
+    const at = beforeId ? list.indexOf(beforeId) : -1;
+    list.splice(at < 0 ? list.length : at, 0, id);
+    apply(draft);
+    addTools();
   };
-  const move = (el, where, dir) => {
-    syncOrder(where);
-    const list = draft.order[where], i = list.indexOf(el.id), j = i + dir;
+  const move = (el, dir) => {
+    syncAll();
+    const z = Object.keys(ZONE_EL).find((k) => draft.order[k].includes(el.id));
+    const list = draft.order[z], i = list.indexOf(el.id), j = i + dir;
     if (i < 0 || j < 0 || j >= list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
     apply(draft);
   };
-  for (const where of ["rail", "deck"]) {
-    syncOrder(where);
-    for (const [id, label] of panelsOf(draft)[where]) {
+  const cycleSize = (id) => {
+    const order = SIZES.map(([x]) => x), cur = sizeOf(draft, id);
+    draft.sizes[id] = order[(order.indexOf(cur) + 1) % order.length];
+    apply(draft); addTools();
+  };
+  function addTools() {
+    tools.splice(0).forEach((t) => t.remove());
+    for (const [id, label] of allPanels(draft)) {
       const el = document.getElementById(id);
       if (!el) continue;
-      el.dataset.wasHidden = el.hidden ? "1" : "";
+      if (el.dataset.wasHidden === undefined) el.dataset.wasHidden = el.hidden ? "1" : "";
       el.hidden = false;                              // show empty panels too so they can be placed
       el.draggable = true;
-      const eye = h("button", { type: "button", title: "Show / hide", "aria-label": `Show or hide ${label}`, onclick: (e) => {
-        e.stopPropagation();
-        draft.hidden = draft.hidden.includes(id) ? draft.hidden.filter((x) => x !== id) : [...draft.hidden, id];
-        apply(draft); } }, "👁");
+      const sz = SIZES.find(([x]) => x === sizeOf(draft, id))[1];
       const t = h("div", { class: "arr-tools" },
-        h("button", { type: "button", title: "Move up / left", "aria-label": `Move ${label} earlier`, onclick: (e) => { e.stopPropagation(); move(el, where, -1); } }, "↑"),
-        h("button", { type: "button", title: "Move down / right", "aria-label": `Move ${label} later`, onclick: (e) => { e.stopPropagation(); move(el, where, 1); } }, "↓"), eye);
+        h("button", { type: "button", title: "Move earlier", "aria-label": `Move ${label} earlier`, onclick: (e) => { e.stopPropagation(); move(el, -1); } }, "↑"),
+        h("button", { type: "button", title: "Move later", "aria-label": `Move ${label} later`, onclick: (e) => { e.stopPropagation(); move(el, 1); } }, "↓"),
+        h("button", { type: "button", title: `Size: ${sz} (click to change)`, "aria-label": `Change the size of ${label} (now ${sz})`, onclick: (e) => { e.stopPropagation(); cycleSize(id); } }, sz[0]),
+        h("button", { type: "button", title: "Show / hide", "aria-label": `Show or hide ${label}`, onclick: (e) => {
+          e.stopPropagation();
+          draft.hidden = draft.hidden.includes(id) ? draft.hidden.filter((x) => x !== id) : [...draft.hidden, id];
+          apply(draft); } }, "👁"));
       el.append(t); tools.push(t);
-      el.ondragstart = (e) => { dragging = el; e.dataTransfer.effectAllowed = "move"; };
-      el.ondragover = (e) => { if (dragging && dragging.parentElement === el.parentElement) { e.preventDefault(); el.classList.add("drag-over"); } };
+      el.ondragstart = (e) => { dragging = el; e.dataTransfer.effectAllowed = "move"; e.stopPropagation(); };
+      el.ondragover = (e) => { if (dragging && dragging !== el) { e.preventDefault(); e.stopPropagation(); el.classList.add("drag-over"); } };
       el.ondragleave = () => el.classList.remove("drag-over");
       el.ondrop = (e) => {
-        e.preventDefault(); el.classList.remove("drag-over");
+        e.preventDefault(); e.stopPropagation(); el.classList.remove("drag-over");
         if (!dragging || dragging === el) return;
-        syncOrder(where);
-        const list = draft.order[where].filter((x) => x !== dragging.id);
-        list.splice(list.indexOf(el.id), 0, dragging.id);
-        draft.order[where] = list;
-        apply(draft);
+        const z = Object.keys(ZONE_EL).find((k) => $(ZONE_EL[k]) === el.parentElement);
+        place(dragging.id, z, el.id);
       };
     }
   }
+  // the zones themselves accept drops (so an empty side of the reactor can be filled)
+  const zoneEls = Object.entries(ZONE_EL).map(([z, sel]) => [z, $(sel)]).filter(([, el]) => el);
+  for (const [z, el] of zoneEls) {
+    el.ondragover = (e) => { if (dragging) { e.preventDefault(); el.classList.add("drag-over"); } };
+    el.ondragleave = (e) => { if (e.target === el) el.classList.remove("drag-over"); };
+    el.ondrop = (e) => { e.preventDefault(); el.classList.remove("drag-over"); if (dragging) place(dragging.id, z, null); };
+  }
+  addTools();
   const finish = (keep) => {
     document.body.classList.remove("arranging");
     tools.forEach((t) => t.remove());
-    for (const [where, list] of Object.entries(panelsOf(draft))) for (const [id] of list) {
+    for (const [, el] of zoneEls) el.ondragover = el.ondragleave = el.ondrop = null;
+    for (const [id] of allPanels(draft)) {
       const el = document.getElementById(id);
       if (!el) continue;
       el.draggable = false; el.ondragstart = el.ondragover = el.ondragleave = el.ondrop = null;
       if (el.dataset.wasHidden) el.hidden = true;
+      delete el.dataset.wasHidden;
     }
     bar.remove();
-    if (!keep) { Object.assign(draft, before); apply(draft); }
+    if (keep) syncAll(); else { Object.assign(draft, before); }
+    apply(draft);
     done(keep);
   };
   const bar = h("div", { class: "arrange-bar", role: "toolbar", "aria-label": "Arrange panels" },
-    h("span", {}, "Drag panels to move them · ↑ ↓ to nudge · 👁 to hide"),
+    h("span", {}, "Drag panels anywhere: status column, either side of the reactor, or below it · ↑ ↓ nudge · S/M/L/F size · 👁 hide"),
     h("button", { class: "btn small primary", onclick: () => finish(true) }, "Done"),
     h("button", { class: "btn small", onclick: () => finish(false) }, "Cancel"));
   document.body.append(bar);
@@ -264,16 +326,21 @@ export function openHudEditor(initial) {
   const panelList = h("div", { class: "panel-list" });
   const drawPanels = () => {
     panelList.innerHTML = "";
-    for (const [where_, list] of Object.entries(panelsOf(draft))) {
-      const ord = new Map((draft.order[where_] || []).map((id, i) => [id, i]));
+    for (const [z, zl] of ZONES) {
+      const list = panelsOf(draft)[z];
+      const ord = new Map((draft.order[z] || []).map((id, i) => [id, i]));
       const sorted = [...list].sort((a, b) => (ord.get(a[0]) ?? 100 + list.indexOf(a)) - (ord.get(b[0]) ?? 100 + list.indexOf(b)));
-      panelList.append(h("div", { class: "tiny" }, where_ === "rail" ? "Status column" : "Centre tiles"));
+      panelList.append(h("div", { class: "tiny" }, zl + (sorted.length ? "" : " — empty")));
       sorted.forEach(([id, label], i) => {
         const off = draft.hidden.includes(id);
-        const mv = (d) => { const ids = sorted.map((x) => x[0]); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; draft.order[where_] = ids; live(); drawPanels(); };
+        const mv = (d) => { const ids = sorted.map((x) => x[0]); const j = i + d; if (j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; draft.order[z] = ids; live(); drawPanels(); };
         panelList.append(h("div", { class: "pl" + (off ? " off" : "") },
           h("input", { type: "checkbox", checked: !off, "aria-label": `Show ${label}`, onchange: (e) => { draft.hidden = e.target.checked ? draft.hidden.filter((x) => x !== id) : [...draft.hidden, id]; live(); drawPanels(); } }),
           h("span", {}, label),
+          h("select", { "aria-label": `Where ${label} goes`, onchange: (e) => { draft.zones[id] = e.target.value; for (const k of Object.keys(draft.order)) draft.order[k] = (draft.order[k] || []).filter((x) => x !== id); live(); drawPanels(); } },
+            ...ZONES.map(([v, l]) => h("option", { value: v, selected: v === z, title: l }, { rail: "Status", left: "Left", right: "Right", deck: "Below" }[v]))),
+          h("select", { "aria-label": `Size of ${label}`, onchange: (e) => { draft.sizes[id] = e.target.value; live(); } },
+            ...SIZES.map(([v, l]) => h("option", { value: v, selected: v === sizeOf(draft, id) }, l))),
           h("button", { type: "button", "aria-label": `Move ${label} up`, onclick: () => mv(-1) }, "↑"),
           h("button", { type: "button", "aria-label": `Move ${label} down`, onclick: () => mv(1) }, "↓")));
       });

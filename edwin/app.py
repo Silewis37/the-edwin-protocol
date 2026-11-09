@@ -114,6 +114,7 @@ class Edwin:
         self.discord.start()
         self.tunnel.start()
         self.routines.start()
+        self.encrypt_old_secrets()
         asyncio.get_running_loop().call_later(4, lambda: asyncio.ensure_future(self.nodes.probe_auth(self.nodes.local_name)))
         asyncio.create_task(self.mcp.start())
         if self.settings.stt_provider == "whisper":
@@ -149,6 +150,24 @@ class Edwin:
         self.ensure_journal_job()
         self.stt.settings = self.settings
         self.hub.broadcast_nowait({"type": "settings"})
+
+    # ── security ──
+    def encrypt_old_secrets(self) -> None:
+        """Secrets saved by older versions (or before encryption was switched on) are encrypted at start-up, so the
+        Security checklist doesn't need a manual "Encrypt now"."""
+        if not self.settings.encrypt_secrets:
+            return
+        try:
+            from . import secretbox
+            from .config import reseal_all, secrets_report
+            if not secretbox.available():
+                return
+            if secrets_report(self.settings)["plain"]:
+                reseal_all(self.settings)
+            if self.db.kv_sealed_report()["plain"]:
+                self.db.reseal_kv()
+        except Exception as ex:
+            log.warning("couldn't encrypt older secrets: %s", ex)
 
     # ── security ──
     @property

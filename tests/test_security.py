@@ -135,6 +135,11 @@ async def main():
     assert any(b.get("type") == "image" for b in seen["content"])          # sent to the model this turn…
     stored = json.dumps(e.sessions.load("lv1"))
     assert "QUJD" not in stored and "live screen view was shown" in stored  # …but never stored
+    # older plain-text sign-ins are encrypted at start-up (no manual "Encrypt now")
+    e.db.execute("INSERT OR REPLACE INTO kv(k,v) VALUES('oauth:legacy:y', ?)", (json.dumps({"refresh_token": "old"}),))
+    assert e.db.kv_sealed_report()["plain"] == 1
+    e.encrypt_old_secrets()
+    assert e.db.kv_sealed_report()["plain"] == 0 and e.db.kv_get("oauth:legacy:y")["refresh_token"] == "old"
     print("security + live vision OK")
     await e.http.aclose()
 

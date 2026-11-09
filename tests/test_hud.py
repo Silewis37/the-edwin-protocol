@@ -26,7 +26,7 @@ async def main():
                   "quick": [{"label": "Lights", "say": "Turn on the lights"}, {"label": "", "say": "x"}, "bad"],
                   "layout": "mirror", "extra": "nope"})
     assert c == {"accent": "#FF3366", "zoom": 1.4, "glow": 0.0, "reactor": "orb", "hidden": ["tile-map"],
-                 "order": {"rail": ["panel-power"], "deck": []}, "quick": [{"label": "Lights", "say": "Turn on the lights"}],
+                 "order": {"rail": ["panel-power"], "deck": [], "left": [], "right": []}, "quick": [{"label": "Lights", "say": "Turn on the lights"}],
                  "layout": "mirror"}, c
 
     from edwin import server
@@ -51,6 +51,11 @@ async def main():
         assert not (await cl.get("/api/hud?person=Ana")).json()["person_config"]
         st = (await cl.get("/api/state")).json()
         assert st["settings"]["hud_layouts"]["default"]["theme"] == "friday"
+
+    c = sanitize({"zones": {"w-weather": "left", "tile-map": "right", "panel-power": "moon", "x y": "left"},
+                  "sizes": {"tile-map": "xl", "w-weather": "s", "tile-brief": "huge"}, "order": {"left": ["w-weather"]}})
+    assert c["zones"] == {"w-weather": "left", "tile-map": "right"} and c["sizes"] == {"tile-map": "xl", "w-weather": "s"}
+    assert c["order"]["left"] == ["w-weather"]
 
     # by voice
     T = e.tools.tools["hud_customize"]

@@ -79,7 +79,12 @@ def sanitize(cfg: dict) -> dict:
     if isinstance(cfg.get("hidden"), list):
         out["hidden"] = [p for p in cfg["hidden"] if _panel_ok(p)]
     if isinstance(cfg.get("order"), dict):
-        out["order"] = {w: [p for p in (cfg["order"].get(w) or []) if _panel_ok(p)][:40] for w in ("rail", "deck")}
+        out["order"] = {w: [p for p in (cfg["order"].get(w) or []) if _panel_ok(p)][:40]
+                        for w in ("rail", "deck", "left", "right")}
+    if isinstance(cfg.get("zones"), dict):
+        out["zones"] = {p: z for p, z in cfg["zones"].items() if _panel_ok(p) and z in ("rail", "deck", "left", "right")}
+    if isinstance(cfg.get("sizes"), dict):
+        out["sizes"] = {p: z for p, z in cfg["sizes"].items() if _panel_ok(p) and z in ("s", "m", "l", "xl")}
     return out
 
 
