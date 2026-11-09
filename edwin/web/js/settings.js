@@ -4,15 +4,17 @@ import { md, esc } from "./md.js";
 import { listDevices, INTERFACE_RE } from "./audio.js";
 import { showUpdating } from "./updating.js";
 import { grabFrames, openCamera } from "./people_ui.js";
+import { memoryTab, automationsTab, securityTab } from "./extras_ui.js";
 
 let C = null;          // app context
 let draft = {};        // pending settings changes
 let tab = "general";
+const UI = {};          // small UI state kept between re-renders (e.g. whose memories are shown)
 
 const TABS = [
-  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["contacts", "Contacts"], ["passwords", "Passwords"], ["presence", "Presence"],
+  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["contacts", "Contacts"], ["passwords", "Passwords"], ["memory", "Memory"], ["presence", "Presence"],
   ["integrations", "Integrations"], ["apis", "API catalogue"], ["computers", "Computers & VPN"],
-  ["protocols", "Protocols"], ["personas", "Personas"], ["schedule", "Schedule & alerts"], ["safety", "Powers & safety"], ["updates", "Plugins & updates"], ["advanced", "Advanced"],
+  ["protocols", "Protocols"], ["personas", "Personas"], ["automations", "Automations & brief"], ["schedule", "Schedule & alerts"], ["safety", "Powers & safety"], ["security", "Security"], ["updates", "Plugins & updates"], ["advanced", "Advanced"],
 ];
 
 export function openSettings(ctx, which) {
@@ -28,7 +30,9 @@ async function render() {
   const body = $("#settings-body");
   body.innerHTML = "";
   await C.refresh();
-  const fn = { updates, personas, general, local: localAI, voice, people, contacts: contactsTab, passwords: passwordsTab, presence, integrations, apis, computers, protocols, schedule, safety, advanced }[tab];
+  const H = { head, field, fields, saveBar, render, state: UI };
+  const fn = { updates, personas, general, local: localAI, voice, people, contacts: contactsTab, passwords: passwordsTab, presence, integrations, apis, computers, protocols, schedule, safety, advanced,
+    memory: (el, st) => memoryTab(el, st, H), automations: (el, st) => automationsTab(el, st, H), security: (el, st) => securityTab(el, st, H) }[tab];
   try { await fn(body, C.state); } catch (e) { body.append(h("p", { class: "empty" }, `Couldn't load this section: ${e.message}`)); }
 }
 
@@ -836,6 +840,20 @@ function phoneBox() {
       box.append(h("div", { class: "field" }, h("label", {}, "Incoming call address — paste into your number's “a call comes in” webhook (POST)"), inp,
         h("button", { class: "btn small", style: "margin-top:6px", onclick: () => copyText(p.incoming_url) }, "Copy")));
     }
+    if (p.sms_url) {
+      const inp = h("input", { value: p.sms_url, readonly: true, style: "width:100%" });
+      box.append(h("div", { class: "field" }, h("label", {}, "Text message address — paste into the number's “a message comes in” webhook (POST)"), inp,
+        h("button", { class: "btn small", style: "margin-top:6px", onclick: () => copyText(p.sms_url) }, "Copy"),
+        h("div", { class: "help" }, "US numbers: texts to US phones are only delivered after A2P 10DLC registration (Twilio console → Messaging → Regulatory compliance; the Sole Proprietor option is quickest).")));
+    }
+    if (p.blocked?.length) box.append(h("div", { class: "field" }, h("label", {}, "Blocked numbers"),
+      ...p.blocked.map((n) => h("div", { class: "row", style: "gap:8px" }, h("span", {}, n), h("button", { class: "link", onclick: async () => { await api("/api/phone", { method: "POST", body: { action: "unblock", number: n } }); render(); } }, "Unblock")))));
+    if (p.notes?.length) box.append(h("details", {}, h("summary", {}, `Call notes (${p.notes.length})`),
+      ...p.notes.map((n) => h("div", { class: "note-row" }, h("b", {}, `${new Date(n.ts * 1000).toLocaleString()} · ${n.name || n.number}`),
+        h("span", { class: "tiny" }, ` ${n.direction} · ${n.outcome}${n.language ? " · " + n.language : ""}`),
+        n.summary ? h("p", {}, n.summary) : null, n.actions.length ? h("ul", {}, ...n.actions.map((x) => h("li", {}, x))) : null))));
+    if (p.texts?.length) box.append(h("details", {}, h("summary", {}, `Recent texts (${p.texts.length})`),
+      ...p.texts.map((t) => h("p", { class: "tiny" }, `${new Date(t.ts * 1000).toLocaleString()} ${t.direction === "in" ? "←" : "→"} ${t.number}${t.person ? " (" + t.person + ")" : ""}: ${t.body}${t.status && t.status !== "sent" ? " [" + t.status + "]" : ""}`))));
     box.append(h("div", { class: "row", style: "margin-top:8px;gap:8px" },
       h("button", { class: "btn small primary", disabled: !!p.missing, onclick: async () => {
         const r = await api("/api/phone", { method: "POST", body: { action: "test" } });

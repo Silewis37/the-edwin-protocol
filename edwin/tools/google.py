@@ -315,6 +315,37 @@ def tools(edwin) -> list[Tool]:
     show_mail = lambda a: f"From: {sender(a)}\nTo: {a.get('to')}\nCc: {a.get('cc', '')}\nSubject: {a.get('subject', '(reply)')}\n\n{a.get('body', '')}"  # noqa
     show_ev = lambda a: f"Calendar: {sender(a)}\n" + "\n".join(f"{k}: {v}" for k, v in a.items() if k != "account")  # noqa
     G = dict(group="google")
+    # ── structured helpers for the morning brief and automations (no model involved) ──
+    async def events_between(start: datetime, end: datetime) -> list[dict]:
+        out = []
+        for acct in accts():
+            d = await api("GET", f"{CAL}/calendars/primary/events", acct["slug"], params={
+                "timeMin": start.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true",
+                "orderBy": "startTime", "maxResults": 100})
+            for ev in d.get("items", []):
+                st = ev["start"].get("dateTime") or ev["start"].get("date")
+                out.append({"id": ev["id"], "account": acct["label"], "summary": ev.get("summary", "(no title)"),
+                            "location": ev.get("location", ""), "all_day": "T" not in st,
+                            "start": datetime.fromisoformat(st).astimezone(edwin.tz) if "T" in st else
+                            datetime.fromisoformat(st).replace(tzinfo=edwin.tz)})
+        return sorted(out, key=lambda x: x["start"])
+
+    async def messages_matching(q: str, limit: int = 10) -> list[dict]:
+        out = []
+        for acct in accts():
+            d = await api("GET", f"{GMAIL}/messages", acct["slug"], params={"q": q, "maxResults": limit})
+            for m0 in d.get("messages", []):
+                m = await api("GET", f"{GMAIL}/messages/{m0['id']}", acct["slug"],
+                              params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})
+                out.append({"id": m0["id"], "account": acct["label"], "from": _hdr(m, "From"),
+                            "subject": _hdr(m, "Subject"), "snippet": m.get("snippet", "")[:300],
+                            "unread": "UNREAD" in m.get("labelIds", [])})
+        return out
+
+    import types as _types
+    edwin.google = _types.SimpleNamespace(events=events_between, messages=messages_matching,
+                                          connected=lambda: bool(accts()))
+
     return [
         Tool("google_accounts", "List the connected Google accounts and their nicknames, rename one ('call the AP "
              "account Accounts Payable'), or choose the default account for sending and new events.",

@@ -54,11 +54,12 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 </td>
 <td width="33%" valign="top">
 
-### 📞 Phone calls
-- **Calls businesses for you** (book a table, ask a question) and reports back
-- **Rings your phone** with reminders
+### 📞 Calls & texts
+- **Calls businesses for you** and reports back, even **in Spanish or 20 other languages** (English captions on the HUD)
+- **Text him** from your phone; he texts back, reads photos, and passes on messages from strangers
+- **Screens unknown callers**: Pick up, Take a message or Block from a live card
+- **Call notes** with to-dos after every call
 - **Answers his own number**: family, partner and staff each get their own access, checked by number, PIN or voice
-- About $1.75 a month
 
 </td>
 <td width="33%" valign="top">
@@ -67,6 +68,8 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 - Claude for real thinking, with **Deep** and **Research** modes
 - **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
 - Web search with sources, his own browser, Python, files, charts
+- **Live vision**: keep your camera or screen open and just talk about what he sees
+- **Memory you can see**: edit or forget anything, tidied up every night
 - Every reply labelled with the AI that wrote it
 
 </td>
@@ -96,7 +99,9 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 - Gmail, Calendar and Sheets across **several Google accounts**
 - **QuickBooks** reports (read-only; it can never move money)
 - Reminders, lists, tracking with charts, price and website watchers
-- **Protocols**: morning briefing, welcome home, diagnostics, situation report, your own
+- **Morning brief** waiting on the HUD: calendar, weather, overnight mail, texts and calls, one-tap suggestions
+- **Automations**: "whenever my bank emails me, summarise it and text me" · "if it'll rain tomorrow, tell everyone at 7" · "when Ana leaves work, turn on the porch light"
+- **Protocols**: welcome home, diagnostics, situation report, your own
 
 </td>
 </tr>
@@ -123,6 +128,8 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 
 ### 🛡️ Safe by design
 - Risky actions always ask first
+- **Security center**: keys and sign-ins encrypted on disk, a full action log, one-switch **lockdown**
+- Web pages, emails and texts are treated as data, so hidden instructions in them are ignored
 - Access token on every device; per-person access rules
 - Voiceprints and face prints stay on your machine
 - One-click updates with automatic backup and rollback
@@ -169,6 +176,8 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 |---|---|
 | *"Edwin, good morning."* | gives your briefing: weather, calendar, important mail, reminders, headlines |
 | *"Call Luigi's and book a table for three at seven."* | rings the restaurant, talks to them, reports back |
+| *"Whenever my bank emails me, summarise it and text me."* | creates an automation that runs on its own |
+| *(text)* "What's on my calendar tomorrow?" | texts you back from his own number |
 | *"Where's Jess?"* · *"Where was I yesterday afternoon?"* | checks the live map and location history |
 | *"Log me in to Netflix."* | confirms it's you, then types the login |
 | *"Anything important in my inbox? Draft a reply to Mike."* | reads Gmail and writes a draft (never sends without asking) |

@@ -15,8 +15,8 @@ def tools(edwin) -> list[Tool]:
         dup = db.one("SELECT id FROM memories WHERE content=? AND person_id IS ?", (content, pid))
         if dup:
             return "Already remembered."
-        mid = db.insert("INSERT INTO memories(person_id,content,tags,created) VALUES(?,?,?,?)",
-                        (pid, content, a.get("tags", ""), time.time()))
+        mid = db.insert("INSERT INTO memories(person_id,content,tags,created,updated,source) VALUES(?,?,?,?,?,?)",
+                        (pid, content, a.get("tags", ""), time.time(), time.time(), ctx.session_id.split("-")[0]))
         await ctx.emit({"type": "memory", "action": "saved", "content": content})
         return f"Remembered (#{mid})."
 
@@ -44,7 +44,20 @@ def tools(edwin) -> list[Tool]:
         db.execute("DELETE FROM memories WHERE id=?", (mid,))
         return f"Forgotten #{mid}."
 
+    async def update(a: dict, ctx: ToolContext) -> str:
+        mid = int(a["id"])
+        r = db.one("SELECT person_id FROM memories WHERE id=?", (mid,))
+        if not r:
+            return "No such memory."
+        if r["person_id"] not in (ctx.person.id, None) and ctx.person.role != "owner":
+            return "That memory belongs to someone else."
+        db.execute("UPDATE memories SET content=?, updated=? WHERE id=?", (a["content"].strip(), time.time(), mid))
+        return f"Updated #{mid}."
+
     return [
+        Tool("memory_update", "Correct a remembered fact by id (e.g. they moved, changed jobs, new preference). Search "
+             "first to get the id.", schema({"id": {"type": "integer"}, "content": {"type": "string"}},
+                                            ["id", "content"]), update, group="core"),
         Tool("memory_save", "Remember a durable fact about the current speaker (preferences, people in their life, "
              "routines, important dates, how they like things done). Use shared=true for household/company facts "
              "everyone may know.",

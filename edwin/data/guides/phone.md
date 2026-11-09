@@ -93,3 +93,15 @@ Your own calls: **Your phone check** (above your own card) chooses PIN, number, 
 | Edwin doesn't hear you | Whisper must be installed on the Edwin machine (Settings → Voice shows it). |
 | Long pauses before he answers | Normal is 1–2 seconds. Use the fast model (on by default). A GPU makes Whisper faster on the Edwin machine. |
 | Twilio: "trial account" notice / can't call a business | Upgrade the Twilio account. |
+
+## Text messages
+1. Twilio console → **Phone Numbers → Active numbers →** Edwin's number → **Messaging configuration**.
+2. "A message comes in": **Webhook**, paste the **Text message address** shown in Edwin's phone settings, method **HTTP POST**. Save.
+3. Text Edwin from your mobile. If you set a phone PIN, put it in your first text (e.g. `1234 what's on today?`); your phone then stays verified for an hour.
+
+**US numbers need A2P 10DLC registration** before carriers deliver Edwin's replies to US phones (Twilio → Messaging → Regulatory compliance → *Sole Proprietor*). Until it's approved, replies can fail with error 30034.
+
+## Call screening, notes and other languages
+- Forward unanswered calls from your own mobile to Edwin's number (carrier code, often `*61` or `*71`) and he screens them: a card shows the caller with **Pick up**, **Ask who**, **Take a message** and **Block**.
+- After every call Edwin keeps **call notes** (summary + to-dos). Ask "what did the plumber say?".
+- "Call the taquería **in Spanish**…": he speaks Spanish on the call and the HUD shows English. Needs a multilingual Whisper model (small or large-v3).

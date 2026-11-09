@@ -80,6 +80,20 @@ class Contacts:
         scored = sorted(((score(c), c) for c in rows), key=lambda x: -x[0])
         return [c for s, c in scored if s > 0]
 
+    def find_number(self, number: str, person_id: int | None = None) -> dict | None:
+        """The contact with this phone number (the owner's list unless a person is given)."""
+        from .phone import normalize_number
+        want = normalize_number(number)
+        if not want:
+            return None
+        pid = person_id if person_id is not None else self.edwin.people.owner().id
+        for r in self.db.query("SELECT * FROM contacts WHERE person_id=? AND phones LIKE ?",
+                               (pid, f"%{want[-4:]}%")):
+            c = self._row(r)
+            if any(normalize_number(p) == want for p in c["phones"]):
+                return c
+        return None
+
     def get(self, person_id: int, cid: int) -> dict | None:
         r = self.db.one("SELECT * FROM contacts WHERE id=? AND person_id=?", (cid, person_id))
         return self._row(r) if r else None

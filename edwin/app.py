@@ -46,7 +46,10 @@ class Edwin:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or get_settings()
         self.started = time.time()
+        from . import secretbox
+        secretbox.init(self.settings.data_path)
         self.db = DB(self.settings.data_path / "edwin.db")
+        self.db.seal_secrets = bool(self.settings.encrypt_secrets)
         self.hub = Hub()
         self.http = httpx.AsyncClient(timeout=30, follow_redirects=True,
                                       headers={"User-Agent": f"Edwin/{__version__} (personal assistant)"})
@@ -83,6 +86,13 @@ class Edwin:
         self.locations = Locations(self)
         from .tunnel import Tunnel
         self.tunnel = Tunnel(self)
+        from .sms import SMS
+        self.sms = SMS(self)
+        from .memories import Memories
+        self.memories = Memories(self)
+        from .routines import Routines
+        self.routines = Routines(self)
+        self.presence.on_transition.append(self._home_automations)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
         self.telegram = TelegramBot(self)
@@ -96,6 +106,7 @@ class Edwin:
         self.telegram.start()
         self.discord.start()
         self.tunnel.start()
+        self.routines.start()
         asyncio.get_running_loop().call_later(4, lambda: asyncio.ensure_future(self.nodes.probe_auth(self.nodes.local_name)))
         asyncio.create_task(self.mcp.start())
         if self.settings.stt_provider == "whisper":
@@ -127,9 +138,29 @@ class Edwin:
         return self.settings.get(key, default)
 
     def on_settings_changed(self) -> None:
+        self.db.seal_secrets = bool(self.settings.encrypt_secrets)
         self.ensure_journal_job()
         self.stt.settings = self.settings
         self.hub.broadcast_nowait({"type": "settings"})
+
+    # ── security ──
+    @property
+    def lockdown_on(self) -> bool:
+        """Security lockdown: no web, no calls or texts to anyone but the owner, no sending email or posting."""
+        return bool(self.db.kv_get("lockdown", False))
+
+    def set_lockdown(self, on: bool, by: str = "") -> None:
+        self.db.kv_set("lockdown", bool(on))
+        self.db.log("security", {"lockdown": bool(on), "by": by})
+        self.hub.broadcast_nowait({"type": "status", "lockdown": bool(on)})
+
+    async def _home_automations(self, d: dict, old: str, new: str) -> None:
+        """Presence zones → place automations for Home (arrive / leave)."""
+        who = d.get("owner") or d.get("name", "")
+        if new == "away" and old not in ("away", "unknown"):
+            await self.routines.on_place(who, "Home", "leave")
+        elif old == "away" and new not in ("away", "unknown"):
+            await self.routines.on_place(who, "Home", "arrive")
 
     # ── time & place ────────────────────────────────────────────────
     @property
@@ -385,9 +416,16 @@ class Edwin:
                                     (" (default)" if a.get("default") else "") for a in gaccts))
         if self.standby_on:
             extra.append("STANDBY is on: the user typed to you, which ends standby.")
-        call_note = self.phone.context_note(session_id)
+        call_note = self.phone.context_note(session_id) or self.sms.context_note(session_id)
         if call_note:
             extra.append(call_note)
+        if session_id.startswith("auto-"):
+            extra.append("# This turn was started by one of the person's automations, not by them typing. Do the "
+                         "task, then reply with the short result only.")
+        if self.lockdown_on:
+            extra.append("SECURITY LOCKDOWN is on: no web access, no calls or texts to anyone but the owner, no "
+                         "sending email or posting messages. If asked, explain it can be turned off in Settings → "
+                         "Security.")
         if self.db.kv_get("privacy_mode", False):
             extra.append("PRIVACY LOCKDOWN is active: owner-only, microphones muted.")
         if person.role == "guest":

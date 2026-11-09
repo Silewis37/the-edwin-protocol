@@ -76,6 +76,23 @@ class Settings:
     update_alert_day: str = "friday"          # monday … sunday
     update_alert_hour: int = 10               # local hour (24 h)
     auto_funnel: bool = True                  # keep Tailscale Funnel on when the Public URL is a …ts.net address
+    # Text messages (SMS/MMS on Edwin's phone number) — see edwin/sms.py
+    sms_enabled: bool = True                  # answer texts sent to Edwin's number
+    sms_unlock_minutes: int = 60              # after a texted PIN, how long that phone stays verified
+    sms_auto_reply: bool = True               # unknown numbers get one polite "I've passed your message on" a day
+    sms_per_hour: int = 30                    # texts Edwin may send per hour (protects against loops and cost)
+    phone_blocked: list = field(default_factory=list)   # numbers that can't call or text Edwin
+    phone_screening: bool = True              # unknown callers: show a live screening card with Pick up / Block
+    call_notes: bool = True                   # notes and action items after every call
+    # Morning brief and automations — see edwin/routines.py
+    morning_brief: bool = True                # prepare a brief overnight and show it on the HUD each morning
+    brief_time: str = "06:30"                 # when it's ready (local time)
+    automations_poll_minutes: int = 5         # how often email/calendar automations check for new events
+    memory_nightly_merge: bool = True         # merge duplicate memories at 3 am
+    # Security center
+    encrypt_secrets: bool = True              # keep API keys, tokens and PINs encrypted in settings.json
+    label_untrusted: bool = True              # mark web pages, emails and texts as data, never instructions
+    live_vision_seconds: float = 2.0          # how often live camera/screen frames are refreshed
     # Worldwide location (OwnTracks / Shortcuts / MacroDroid) — see edwin/locations.py
     location_tracking: bool = True            # keep a history of GPS fixes from registered phones
     location_history_days: int = 30           # delete older points
@@ -286,12 +303,18 @@ def load_settings() -> Settings:
         if os.environ.get("EDWIN_DATA_DIR"):
             s.data_dir = os.environ["EDWIN_DATA_DIR"]
         sf = s.settings_file
+        from . import secretbox
+        secretbox.init(s.data_path)
         if sf.exists():
             try:
                 saved = json.loads(sf.read_text(encoding="utf-8"))
                 for f in fields(s):
                     if f.name in saved:
-                        setattr(s, f.name, saved[f.name])
+                        v = secretbox.unseal(saved[f.name])
+                        if v is not None:
+                            setattr(s, f.name, v)
+                if isinstance(s.plugin_settings, dict):
+                    s.plugin_settings = {k: secretbox.unseal(v) for k, v in s.plugin_settings.items()}
             except Exception:
                 pass
         _env_overrides.clear()
@@ -360,9 +383,61 @@ def update_settings(changes: dict[str, Any]) -> Settings:
                 continue
             setattr(s, k, v)
             saved[k] = v
-        sf.write_text(json.dumps(saved, indent=2), encoding="utf-8")
-        try:
-            os.chmod(sf, 0o600)
-        except Exception:
-            pass
+        write_saved(s, saved)
     return s
+
+
+def _secret_name(k: str) -> bool:
+    return k in SECRET_FIELDS and k != "auth_token"
+
+
+def protect_saved(s: Settings, saved: dict) -> dict:
+    """The settings.json content as it should sit on disk: secrets encrypted (or decrypted if switched off)."""
+    from . import secretbox
+    on = bool(getattr(s, "encrypt_secrets", True)) and secretbox.available()
+    fn = secretbox.seal if on else secretbox.unseal
+    out = dict(saved)
+    try:
+        for k, v in saved.items():
+            if _secret_name(k):
+                out[k] = fn(v)
+        if isinstance(saved.get("plugin_settings"), dict):
+            out["plugin_settings"] = {k: (fn(v) if is_secret_key(k) and isinstance(v, str) else v)
+                                      for k, v in saved["plugin_settings"].items()}
+    except Exception as ex:   # never lose settings because encryption failed
+        import logging
+        logging.getLogger("edwin").warning("couldn't encrypt secrets: %s", ex)
+        return saved
+    return out
+
+
+def write_saved(s: Settings, saved: dict) -> None:
+    sf = s.settings_file
+    sf.write_text(json.dumps(protect_saved(s, saved), indent=2), encoding="utf-8")
+    try:
+        os.chmod(sf, 0o600)
+    except Exception:
+        pass
+
+
+def secrets_report(s: Settings) -> dict:
+    """How many secrets in settings.json are stored encrypted vs. plain text."""
+    from . import secretbox
+    try:
+        saved = json.loads(s.settings_file.read_text(encoding="utf-8")) if s.settings_file.exists() else {}
+    except Exception:
+        saved = {}
+    vals = [v for k, v in saved.items() if _secret_name(k) and v not in ("", None, {}, [])]
+    vals += [v for k, v in (saved.get("plugin_settings") or {}).items() if is_secret_key(k) and v]
+    sealed = sum(1 for v in vals if secretbox.is_sealed(v))
+    return {"total": len(vals), "encrypted": sealed, "plain": len(vals) - sealed}
+
+
+def reseal_all(s: Settings) -> dict:
+    """Rewrite settings.json so every secret matches the encrypt_secrets choice."""
+    with _lock:
+        saved = json.loads(s.settings_file.read_text(encoding="utf-8")) if s.settings_file.exists() else {}
+        from . import secretbox
+        saved = {k: secretbox.unseal(v) if _secret_name(k) else v for k, v in saved.items()}
+        write_saved(s, saved)
+    return secrets_report(s)

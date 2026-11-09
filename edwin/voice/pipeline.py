@@ -35,6 +35,15 @@ UPDATE_PROTOCOL = re.compile(r"^(please\s+|ok(ay)?\s+)?((run|engage|initiate|exe
 ACKS = ["Yes, {h}?", "At your service, {h}.", "{H}?", "I'm listening.", "Go ahead, {h}."]
 
 
+def live_frame(client) -> dict | None:
+    """The HUD's live-vision frame for this turn, if live vision is on and the frame is fresh (< 15 s old)."""
+    v = getattr(client, "vision", None)
+    if not v or not v.get("data") or time.time() - v.get("ts", 0) > 15:
+        return None
+    return {"source": v.get("source", "camera"),
+            "image": {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": v["data"]}}}
+
+
 def wake_match(text: str, wake) -> tuple[bool, str]:
     """Is a wake word present? `wake` is one name or a list (assistant name, extra wake words, people's own names
     for him). Returns (matched, text with the wake word removed)."""
@@ -303,7 +312,7 @@ class VoicePipeline:
         try:
             result = await e.agent.respond(client.session_id, text, person, client_id=client.id, images=images,
                                            deep=deep, source=source, on_text=on_text if stream else None,
-                                           focus=focus)
+                                           focus=focus, live=live_frame(client))
         except asyncio.CancelledError:
             if stream:
                 stream.cancel()

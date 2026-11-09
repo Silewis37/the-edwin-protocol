@@ -92,6 +92,33 @@ def normalize_number(n: str, default_country: str = "1") -> str:
     return "+" + d if len(d) > 10 else ""
 
 
+LANGUAGES = {   # name → (Whisper code, Edge voice). Edwin speaks these on calls to businesses; the HUD shows English.
+    "english": ("en", ""), "spanish": ("es", "es-MX-JorgeNeural"), "french": ("fr", "fr-FR-HenriNeural"),
+    "german": ("de", "de-DE-ConradNeural"), "italian": ("it", "it-IT-DiegoNeural"),
+    "portuguese": ("pt", "pt-BR-AntonioNeural"), "chinese": ("zh", "zh-CN-YunxiNeural"),
+    "mandarin": ("zh", "zh-CN-YunxiNeural"), "cantonese": ("zh", "zh-HK-WanLungNeural"),
+    "japanese": ("ja", "ja-JP-KeitaNeural"), "korean": ("ko", "ko-KR-InJoonNeural"),
+    "vietnamese": ("vi", "vi-VN-NamMinhNeural"), "arabic": ("ar", "ar-SA-HamedNeural"),
+    "hindi": ("hi", "hi-IN-MadhurNeural"), "russian": ("ru", "ru-RU-DmitryNeural"),
+    "tagalog": ("tl", "fil-PH-AngeloNeural"), "polish": ("pl", "pl-PL-MarekNeural"),
+    "dutch": ("nl", "nl-NL-MaartenNeural"), "greek": ("el", "el-GR-NestorasNeural"),
+    "turkish": ("tr", "tr-TR-AhmetNeural"), "haitian creole": ("ht", ""), "ukrainian": ("uk", "uk-UA-OstapNeural"),
+}
+
+
+def language_code(name: str) -> str:
+    n = (name or "").strip().lower()
+    if not n:
+        return ""
+    if n in LANGUAGES:
+        return LANGUAGES[n][0]
+    return n if len(n) == 2 else ""
+
+
+def language_voice(name: str) -> str:
+    return LANGUAGES.get((name or "").strip().lower(), ("", ""))[1]
+
+
 def blocked_reason(e164: str, allow_international: bool) -> str:
     """Numbers Edwin must never dial on his own ('' = fine). Emergency/service codes are too short to pass."""
     d = e164.lstrip("+")
@@ -142,6 +169,14 @@ class Provider:
     async def hangup(self, call_sid: str) -> None:
         await self._req("POST", f"/Calls/{call_sid}.json", {"Status": "completed"})
 
+    async def redirect(self, call_sid: str, twiml: str) -> None:
+        """Replace what a live call is doing (e.g. stop Edwin's stream and put the caller through to you)."""
+        await self._req("POST", f"/Calls/{call_sid}.json", {"Twiml": twiml})
+
+    async def send_sms(self, to: str, body: str) -> str:
+        d = await self._req("POST", "/Messages.json", {"To": to, "From": self.s.phone_number, "Body": body})
+        return d.get("sid", "")
+
 
 def twilio_signature_ok(auth_token: str, url: str, params: dict, signature: str) -> bool:
     """X-Twilio-Signature: base64(HMAC-SHA1(url + sorted key+value pairs))."""
@@ -181,12 +216,20 @@ class Call:
     marks: set = field(default_factory=set)          # audio sent but not yet played (by mark name)
     history: list = field(default_factory=list)     # task/guest model conversation
     session: str = ""
+    language: str = ""            # task calls in another language ("Spanish"): Edwin speaks it, the HUD shows English
+    translations: dict = field(default_factory=dict)  # transcript index → English
+    screening: bool = False       # an unknown caller: the HUD shows Pick up / Take a message / Block
+    transferred: bool = False     # put through to the owner's phone (Edwin has left the call)
 
     def public(self) -> dict:
+        start = max(0, len(self.transcript) - 12)
+        lines = [[w, t, self.translations.get(start + i, "")] for i, (w, t) in enumerate(self.transcript[start:])]
         return {"id": self.id, "kind": self.kind, "number": self.number, "name": self.name, "state": self.state,
                 "direction": self.direction, "task": self.task[:300], "summary": self.summary,
-                "outcome": self.outcome, "needs_decision": self.needs_decision,
-                "transcript": self.transcript[-12:], "seconds": int(time.time() - (self.answered or self.started))}
+                "outcome": self.outcome, "needs_decision": self.needs_decision, "language": self.language,
+                "screening": self.screening and not self.ended and not self.transferred,
+                "transferred": self.transferred,
+                "transcript": lines, "seconds": int(time.time() - (self.answered or self.started))}
 
 
 class PhoneSpeech(SpeechStream):
@@ -253,13 +296,14 @@ class CallLine:
 
     async def say_now(self, text: str, tts=None) -> None:
         tts = tts or self.e.tts
-        res = await tts.synth(text)
+        res = await tts.synth(text, language=self.call.language) if self.call.language else await tts.synth(text)
         if not res:
             return
         from .voice.audio import decode_any
         x16 = await asyncio.to_thread(decode_any, res[0])
         x8 = _resample(x16, 16000, 8000)
         self.call.transcript.append(("Edwin", text))
+        self.phone.translate_line(self.call, len(self.call.transcript) - 1)
         self.said = [x for x in self.said if time.time() - x[0] < 30] + [(time.time(), text)]
         self.phone.update(self.call)
         await self.send_audio(x8, "s")
@@ -371,7 +415,10 @@ class CallLine:
         if not e.stt.available:
             return
         try:
-            text = (await asyncio.to_thread(e.stt.transcribe, x16, [e.settings.assistant_name])).strip()
+            lang = language_code(c.language)
+            text = (await asyncio.to_thread(e.stt.transcribe, x16, [e.settings.assistant_name], lang)
+                    if lang and lang != "en" else
+                    await asyncio.to_thread(e.stt.transcribe, x16, [e.settings.assistant_name])).strip()
         except Exception as ex:
             log.warning("phone STT failed: %s", ex)
             return
@@ -381,6 +428,7 @@ class CallLine:
             log.info("phone: ignored our own echo: %r", text[:80])
             return
         c.transcript.append((c.name or "Caller", text))
+        self.phone.translate_line(c, len(c.transcript) - 1)
         self.phone.update(c)
         if c.awaiting_confirm:                        # an approval asked by voice
             if YES.match(text) or NO.match(text):
@@ -516,12 +564,21 @@ class CallLine:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════════════════════════════
+NOTES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS call_notes(
+  id INTEGER PRIMARY KEY, ts REAL, call_id TEXT, kind TEXT, direction TEXT, number TEXT, name TEXT, seconds INTEGER,
+  outcome TEXT, summary TEXT, actions TEXT DEFAULT '[]', language TEXT DEFAULT '', transcript TEXT DEFAULT '[]');
+CREATE INDEX IF NOT EXISTS ix_call_notes_ts ON call_notes(ts);
+"""
+
+
 class Phone:
     def __init__(self, edwin: "Edwin"):
         self.edwin = edwin
         self.provider = Provider(edwin)
         self.calls: dict[str, Call] = {}
         self.recent: list[float] = []
+        edwin.db.conn.executescript(NOTES_SCHEMA)
 
     @property
     def s(self):
@@ -568,7 +625,21 @@ class Phone:
         self.recent = [t for t in self.recent if now - t < 3600]
         return len(self.recent) < int(self.s.phone_calls_per_hour or 6)
 
-    async def place(self, kind: str, number: str, *, name: str = "", task: str = "", opener: str = "") -> Call:
+    def notes(self, limit: int = 30, query: str = "") -> list[dict]:
+        rows = self.edwin.db.query("SELECT * FROM call_notes ORDER BY id DESC LIMIT ?", (500 if query else limit,))
+        for r in rows:
+            r["actions"] = json.loads(r.get("actions") or "[]")
+            r["transcript"] = json.loads(r.get("transcript") or "[]")
+        if query:
+            q = query.lower()
+            rows = [r for r in rows if q in " ".join([r["name"] or "", r["number"] or "", r["summary"] or "",
+                                                      " ".join(r["actions"])]).lower()][:limit]
+        return rows
+
+    async def place(self, kind: str, number: str, *, name: str = "", task: str = "", opener: str = "",
+                    language: str = "") -> Call:
+        if kind == "task" and self.edwin.lockdown_on:
+            raise RuntimeError("Lockdown is on (Settings → Security), so Edwin won't call anyone but you.")
         missing = self.configured()
         if missing:
             raise RuntimeError(missing)
@@ -580,7 +651,7 @@ class Phone:
             raise RuntimeError("Edwin has hit the hourly call limit (Settings → Phone calls).")
         cid = uuid.uuid4().hex[:10]
         c = Call(id=cid, kind=kind, number=to, name=name, task=task, opener=opener, session=f"call-{cid}",
-                 verified=(kind != "owner" or not self.s.phone_pin))
+                 verified=(kind != "owner" or not self.s.phone_pin), language=language.strip())
         if kind in ("owner", "person"):
             c.verified = True                         # Edwin rang their number himself
         self.calls[cid] = c
@@ -612,6 +683,75 @@ class Phone:
         c.person_id, c.verified = person_id, True
         return c
 
+    def is_blocked(self, number: str) -> bool:
+        n = normalize_number(number) or (number or "").strip()
+        return bool(n) and n in {normalize_number(x) or x.strip() for x in (self.s.phone_blocked or [])}
+
+    REJECT = '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="rejected"/></Response>'
+
+    # ── live controls from the HUD (screening, translation) ──
+    def translate_line(self, c: Call, i: int) -> None:
+        """Calls in another language: show each line in English on the HUD (in the background)."""
+        if not c.language or c.language.strip().lower() in ("english", "en") or i < 0 or i >= len(c.transcript):
+            return
+
+        async def run():
+            try:
+                text = c.transcript[i][1]
+                out = await self.edwin.agent.quick(f"Translate this phone-call line into natural English. Reply with "
+                                                   f"the translation only.\n\n{text}", max_tokens=300)
+                if out:
+                    c.translations[i] = out.strip().strip('"')
+                    self.update(c)
+            except Exception as ex:
+                log.info("call translation failed: %s", ex)
+        try:
+            asyncio.get_running_loop().create_task(run())
+        except RuntimeError:
+            pass
+
+    async def say_to(self, c: Call, text: str) -> None:
+        """Say something on a live call on the owner's behalf (e.g. "May I ask who's calling?")."""
+        if c.ended or not c.ws:
+            raise RuntimeError("That call isn't live any more.")
+        c.history.append({"role": "assistant", "content": text})
+        await CallLine(self, c).say(text)
+
+    async def pickup(self, c: Call) -> None:
+        """Put a screened caller through to the owner's mobile; Edwin leaves the call."""
+        if c.ended or not c.sid:
+            raise RuntimeError("That call isn't live any more.")
+        if not self.s.owner_phone:
+            raise RuntimeError("Add your mobile number in Settings → Integrations → Phone calls (Your phone).")
+        try:
+            await CallLine(self, c).say("One moment, I'll put you through now.")
+        except Exception:
+            pass
+        twiml = ('<?xml version="1.0" encoding="UTF-8"?><Response>'
+                 f'<Dial callerId="{xesc(self.s.phone_number)}" timeout="25" answerOnBridge="true">'
+                 f'<Number>{xesc(normalize_number(self.s.owner_phone))}</Number></Dial>'
+                 '<Say>Sorry, they couldn\'t take the call after all. Please try again later. Goodbye.</Say></Response>')
+        c.transferred, c.screening = True, False
+        await self.provider.redirect(c.sid, twiml)
+        await self.finish(c, outcome="put through to you")
+
+    async def block(self, c: Call | None = None, number: str = "") -> str:
+        num = normalize_number(number or (c.number if c else "")) or number
+        if not num:
+            raise RuntimeError("No number to block.")
+        cur = list(self.s.phone_blocked or [])
+        if not self.is_blocked(num):
+            cur.append(num)
+            self.edwin.apply_settings({"phone_blocked": cur})
+        self.edwin.db.log("phone_block", {"number": num})
+        if c and not c.ended:
+            try:
+                await CallLine(self, c).say("Sorry, this number can't reach this line. Goodbye.")
+            except Exception:
+                pass
+            await self.finish(c, outcome="blocked")
+        return num
+
     def incoming(self, frm: str, call_sid: str) -> Call:
         num = normalize_number(frm)
         cid = uuid.uuid4().hex[:10]
@@ -631,6 +771,14 @@ class Phone:
                 if c.verify in ("pin", "voice_or_pin") and not hit["profile"].get("pin_hash"):
                     c.verify = "caller_id" if c.verify == "pin" else "voice"
                 c.verified = c.verify == "caller_id"
+        if c.kind == "guest" and self.s.phone_screening:
+            c.screening = True
+            try:
+                asyncio.get_running_loop().create_task(self.edwin.notify(
+                    "Screening a call", f"{num or frm} is calling. {self.s.assistant_name} is asking who it is — pick up "
+                    "or block from the call card.", priority="normal"))
+            except RuntimeError:
+                pass
         self.calls[cid] = c
         self.update(c)
         return c
@@ -766,7 +914,10 @@ class Phone:
             f"You are calling {c.name or 'a business'} on behalf of {owner.name}. YOU are the caller (the AI "
             f"assistant); the person you're speaking with works at {c.name or 'the business'}. Never take their role. "
             "If a line repeats something you just said, it's an echo on the line: ignore it. Begin by saying you're "
-            f"{owner.name}'s AI assistant. Your brief:\n" + c.task + "\n\nRules: stay within the brief. Never agree to pay, give card "
+            f"{owner.name}'s AI assistant. "
+            + (f"Speak {c.language} for the whole call (they may not speak English); the end_call outcome and summary "
+               f"must be in English. " if c.language and c.language.lower() not in ("english", "en") else "")
+            + "Your brief:\n" + c.task + "\n\nRules: stay within the brief. Never agree to pay, give card "
             "details, pay deposits, accept fees, sign up, or change anything outside the brief — if they need any of "
             f"that, or offer an alternative (a different time, price or option), say you'll check with {owner.name} and "
             "call back, then end the call with needs_owner_decision=true. Only share personal details the brief "
@@ -816,7 +967,7 @@ class Phone:
             if not c.marks:
                 break
             await asyncio.sleep(0.2)
-        if c.sid:
+        if c.sid and not c.transferred:
             try:
                 await self.provider.hangup(c.sid)
             except Exception:
@@ -828,20 +979,38 @@ class Phone:
             pass
         if c.state not in ("busy", "no answer", "failed", "canceled"):
             c.state = "ended"
-        convo = "\n".join(f"{w}: {t}" for w, t in c.transcript)
+        convo = "\n".join(f"{w}: {t}" + (f" [English: {c.translations[i]}]" if i in c.translations else "")
+                           for i, (w, t) in enumerate(c.transcript))
         summary = summary or c.summary
-        if not summary and c.kind != "owner" and c.outcome != "not verified" and convo:
+        actions: list[str] = []
+        talked = sum(1 for w, _ in c.transcript if w != "Edwin")
+        if c.outcome != "not verified" and convo and talked and (self.s.call_notes or (not summary and c.kind != "owner")):
             try:
-                summary = await self.edwin.agent.quick(
-                    "Summarise this phone call for the owner in one or two sentences: what was agreed or learned, and "
-                    f"anything they need to decide.\n\n{convo[:6000]}", max_tokens=200)
+                raw = await self.edwin.agent.quick(
+                    "Write call notes for the owner from this phone call. Reply with JSON only: "
+                    '{"summary": "one or two sentences in English: what was agreed or learned", '
+                    '"actions": ["short follow-up the owner (or Edwin) should do", ...]} — actions may be empty.'
+                    f"\n\n{convo[:6000]}", max_tokens=400)
+                m = re.search(r"\{.*\}", raw or "", re.S)
+                d = json.loads(m.group(0)) if m else {}
+                summary = summary or str(d.get("summary") or "").strip()
+                actions = [str(a).strip() for a in d.get("actions") or [] if str(a).strip()][:8]
             except Exception:
-                summary = ""
+                summary = summary or ""
         c.summary = summary or c.summary or {"busy": "The line was busy.", "no answer": "Nobody answered.",
                                               "failed": "The call couldn't be placed."}.get(c.state, "")
         self.update(c)
+        secs = int(time.time() - (c.answered or c.started)) if c.answered else 0
         self.edwin.db.log("phone_call", {"kind": c.kind, "number": c.number, "name": c.name, "outcome": c.outcome,
-                                         "summary": c.summary, "seconds": int(time.time() - (c.answered or c.started))})
+                                         "summary": c.summary, "seconds": secs})
+        if self.s.call_notes and (c.answered or c.summary):
+            self.edwin.db.insert(
+                "INSERT INTO call_notes(ts,call_id,kind,direction,number,name,seconds,outcome,summary,actions,language,"
+                "transcript) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (time.time(), c.id, c.kind, c.direction, c.number, c.name, secs, c.outcome, c.summary,
+                 json.dumps(actions), c.language,
+                 json.dumps(c.transcript[-80:]) if self.s.phone_keep_transcripts else "[]"))
+            c.__dict__["actions"] = actions
         await self.report(c)
 
     async def report(self, c: Call) -> None:
@@ -851,6 +1020,8 @@ class Phone:
             body = c.summary or "The call ended."
             if c.needs_decision:
                 body += " Shall I call back to confirm?"
+            if c.__dict__.get("actions"):
+                body += " To do: " + "; ".join(c.__dict__["actions"])
             await e.inbox_add(title, body + ("\n\nTranscript:\n" + "\n".join(f"{w}: {t}" for w, t in c.transcript[-30:])
                                              if self.s.phone_keep_transcripts else ""), "main")
             await e.notify(title, body, priority="high" if c.needs_decision else "normal", speak=True)

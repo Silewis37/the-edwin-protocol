@@ -172,8 +172,10 @@ class IsolatedSTT:
             self.error = f"{ex} — using your browser's speech recognition instead"
             return False
 
-    def transcribe(self, audio, hint_words=None) -> str:
+    def transcribe(self, audio, hint_words=None, language: str | None = None) -> str:
         try:
+            if language:
+                return self.worker.call("transcribe", audio, hint_words or [], language, timeout=120)
             return self.worker.call("transcribe", audio, hint_words or [], timeout=120)
         except WorkerCrashed as ex:
             if self.worker.disabled:

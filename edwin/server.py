@@ -149,6 +149,7 @@ async def state(request: Request):
         "usage": e.usage_today(), "sessions": e.sessions.list()[:30], "voices": EDGE_VOICES,
         "stt_available": e.stt.available and e.settings.stt_provider == "whisper",
         "speaker_backend": e.people.engine.backend, "privacy": e.db.kv_get("privacy_mode", False),
+        "lockdown": e.lockdown_on,
         "standby": e.standby_on,
         "oauth": {"google": e.oauth.connected("google"), "google_accounts": e.oauth.accounts("google"),
                   "quickbooks": e.oauth.connected("quickbooks"),
@@ -1038,8 +1039,23 @@ async def phone_incoming(key: str, request: Request):
     """Set this as the 'A call comes in' webhook for Edwin's number."""
     _phone_key_ok(key)
     form = await _phone_form(request)
+    if edwin.phone.is_blocked(str(form.get("From", ""))):
+        edwin.db.log("phone_blocked", {"number": str(form.get("From", ""))})
+        return Response(edwin.phone.REJECT, media_type="application/xml")
     call = edwin.phone.incoming(str(form.get("From", "")), str(form.get("CallSid", "")))
     return Response(edwin.phone.twiml(call), media_type="application/xml")
+
+
+@app.post("/api/phone/{key}/sms")
+async def phone_sms(key: str, request: Request):
+    """Set this as the 'A message comes in' webhook for Edwin's number. Replies are sent separately (a full Edwin
+    turn can take longer than the provider waits)."""
+    _phone_key_ok(key)
+    form = await _phone_form(request)
+    n = int(form.get("NumMedia", 0) or 0)
+    media = [(str(form.get(f"MediaUrl{i}", "")), str(form.get(f"MediaContentType{i}", ""))) for i in range(min(n, 5))]
+    asyncio.create_task(edwin.sms.incoming(str(form.get("From", "")), str(form.get("Body", "")), media))
+    return Response('<?xml version="1.0" encoding="UTF-8"?><Response></Response>', media_type="application/xml")
 
 
 @app.websocket("/api/phone/stream")
@@ -1102,6 +1118,8 @@ async def phone_info(request: Request):
     authed(request)
     p = edwin.phone
     return {"missing": p.configured(), "incoming_url": p.url("incoming") if edwin.settings.public_base_url else "",
+            "sms_url": p.url("sms") if edwin.settings.public_base_url else "",
+            "notes": p.notes(20), "texts": edwin.sms.recent(20), "blocked": edwin.settings.phone_blocked or [],
             "calls": [c.public() for c in sorted(p.calls.values(), key=lambda c: -c.started)][:20],
             "recent": edwin.db.query("SELECT ts, data FROM activity WHERE kind='phone_call' ORDER BY id DESC LIMIT 20")}
 
@@ -1117,7 +1135,29 @@ async def phone_action(request: Request):
         if c:
             await p.finish(c, outcome="hung up from the HUD")
         return {"ok": True}
-    if b.get("action") == "test":
+    act = b.get("action")
+    c = p.calls.get(b.get("id", ""))
+    try:
+        if act == "pickup" and c:
+            await p.pickup(c)
+            return {"ok": True}
+        if act == "say" and c and b.get("text"):
+            asyncio.create_task(p.say_to(c, str(b["text"])[:300]))
+            return {"ok": True}
+        if act == "block":
+            return {"ok": True, "number": await p.block(c, b.get("number", ""))}
+        if act == "unblock":
+            from .phone import normalize_number
+            want = normalize_number(b.get("number", "")) or b.get("number", "")
+            edwin.apply_settings({"phone_blocked": [x for x in edwin.settings.phone_blocked or []
+                                                    if (normalize_number(x) or x) != want]})
+            return {"ok": True}
+        if act == "sms" and b.get("to") and b.get("text"):
+            await edwin.sms.send(edwin.sms.resolve(b["to"]), b["text"], by="HUD")
+            return {"ok": True}
+    except Exception as ex:
+        return {"ok": False, "error": str(ex)}
+    if act == "test":
         try:
             await p.call_owner(f"Hello, {edwin.people.owner().honorific or edwin.settings.honorific}. This is "
                                f"{edwin.settings.assistant_name} testing the phone line. Say something and I'll "
@@ -1126,6 +1166,193 @@ async def phone_action(request: Request):
             return {"ok": False, "error": str(ex)}
         return {"ok": True}
     return {"ok": False, "error": "Unknown action."}
+
+
+# ── memory manager ──────────────────────────────────────────────────
+def _mem_owner(person: str):
+    if person in ("shared", "household"):
+        return None
+    return _contact_owner(person)
+
+
+@app.get("/api/memory")
+async def memory_list(request: Request, person: str = "", q: str = ""):
+    authed(request)
+    pid = _mem_owner(person)
+    return {"person_id": pid, "people": edwin.memories.owners(), "memories": edwin.memories.list(pid, q)}
+
+
+@app.post("/api/memory")
+async def memory_save(request: Request):
+    """{person, content} adds; {id, content} edits; {action: "merge", person} tidies up now."""
+    authed(request)
+    b = await request.json()
+    try:
+        if b.get("action") == "merge":
+            return {"ok": True, **(await edwin.memories.merge(_mem_owner(b.get("person", ""))))}
+        if b.get("action") == "clear":
+            return {"ok": True, "deleted": edwin.memories.clear(_mem_owner(b.get("person", "")))}
+        if b.get("id"):
+            edwin.memories.update(int(b["id"]), b.get("content", ""))
+            return {"ok": True}
+        return {"ok": True, "id": edwin.memories.add(_mem_owner(b.get("person", "")), b.get("content", ""))}
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+
+
+@app.delete("/api/memory/{mid}")
+async def memory_delete(mid: int, request: Request):
+    authed(request)
+    return {"ok": edwin.memories.delete(mid)}
+
+
+# ── automations & morning brief ─────────────────────────────────────
+@app.get("/api/automations")
+async def automations_list(request: Request):
+    authed(request)
+    names = {p["id"]: p["name"] for p in edwin.people.list()}
+    rows = edwin.routines.list(everyone=True)
+    for r in rows:
+        r["person"] = names.get(r["person_id"], "Owner")
+        r.pop("key", None)
+        r.pop("state", None)
+    return {"automations": rows, "google": bool(getattr(edwin, "google", None) and edwin.google.connected())}
+
+
+@app.post("/api/automations")
+async def automations_save(request: Request):
+    """{id, enabled|name|action|deliver} edits; {id, action: "test"} runs it now; without id creates one."""
+    authed(request)
+    b = await request.json()
+    try:
+        if b.get("id") and b.get("run"):
+            a = edwin.routines.get(int(b["id"]))
+            if not a:
+                return {"ok": False, "error": "No such automation."}
+            out = await edwin.routines.fire(a, "A test run started from Settings.")
+            return {"ok": True, "result": out}
+        if b.get("id"):
+            kw = {k: b[k] for k in ("name", "action", "deliver", "trigger") if k in b}
+            if "enabled" in b:
+                kw["enabled"] = 1 if b["enabled"] else 0
+            return {"ok": bool(edwin.routines.update(int(b["id"]), **kw))}
+        person = edwin.people.as_person(edwin.people.get(_contact_owner(b.get("person", ""))))
+        return {"ok": True, "automation": edwin.routines.create(person, b.get("name", ""), b.get("trigger") or {},
+                                                                b.get("action", ""), b.get("deliver", "notify"))}
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+
+
+@app.delete("/api/automations/{aid}")
+async def automations_delete(aid: int, request: Request):
+    authed(request)
+    return {"ok": edwin.routines.delete(aid)}
+
+
+@app.api_route("/api/hook/{aid}/{key}", methods=["GET", "POST"])
+async def automation_webhook(aid: int, key: str, request: Request):
+    """Webhook automations: the private URL is the password (no token needed)."""
+    body = (await request.body()).decode("utf-8", "replace")[:4000] if request.method == "POST" else \
+        json.dumps(dict(request.query_params))
+    if not await edwin.routines.on_webhook(aid, key, body):
+        raise HTTPException(404, "Not found")
+    return {"ok": True}
+
+
+@app.get("/api/brief")
+async def brief_get(request: Request, person: str = ""):
+    authed(request)
+    pid = _contact_owner(person)
+    return {"brief": edwin.routines.brief_for(pid), "enabled": edwin.settings.morning_brief,
+            "time": edwin.settings.brief_time}
+
+
+@app.post("/api/brief")
+async def brief_post(request: Request):
+    """{action: refresh|dismiss, person}"""
+    authed(request)
+    b = await request.json()
+    pid = _contact_owner(b.get("person", ""))
+    if b.get("action") == "dismiss":
+        edwin.routines.dismiss_brief(pid)
+        return {"ok": True}
+    person = edwin.people.as_person(edwin.people.get(pid))
+    return {"ok": True, "brief": await edwin.routines.build_brief(person)}
+
+
+# ── security center ─────────────────────────────────────────────────
+def _security_report() -> dict:
+    from .config import secrets_report
+    s = edwin.settings
+    sec, kv = secrets_report(s), edwin.db.kv_sealed_report()
+    checks = [
+        {"id": "secrets", "ok": sec["plain"] == 0, "label": "API keys, tokens and PINs in settings.json",
+         "detail": f"{sec['encrypted']} of {sec['total']} encrypted" if sec["total"] else "No secrets saved yet",
+         "fix": "encrypt" if sec["plain"] else ""},
+        {"id": "tokens", "ok": kv["plain"] == 0, "label": "Google / QuickBooks sign-ins and phone webhook secret",
+         "detail": f"{kv['encrypted']} of {kv['total']} encrypted" if kv["total"] else "None saved yet",
+         "fix": "encrypt" if kv["plain"] else ""},
+        {"id": "vault", "ok": True, "label": "Password vault", "detail": "AES-256, unlocked only after a face, "
+         "Windows Hello or PIN check; the AI never sees passwords"},
+        {"id": "untrusted", "ok": bool(s.label_untrusted), "label": "Web pages, emails and texts marked as untrusted",
+         "detail": "On: instructions hidden in them are ignored" if s.label_untrusted else "Off",
+         "fix": "untrusted" if not s.label_untrusted else ""},
+        {"id": "autonomy", "ok": s.autonomy == "ask", "label": "Risky actions ask first",
+         "detail": "Yes" if s.autonomy == "ask" else "No: Edwin acts without asking (Powers & safety)"},
+        {"id": "shell", "ok": not s.enable_shell, "label": "Shell commands",
+         "detail": "Off" if not s.enable_shell else "On (always asks first)"},
+        {"id": "phone", "ok": not s.owner_phone or bool(s.phone_pin) or (s.owner_phone_verify or "") in ("voice", "voice_or_pin"),
+         "label": "Phone and texts protected against caller-ID spoofing",
+         "detail": "Phone line not set up" if not s.owner_phone else "PIN or voice check set" if s.phone_pin or
+         (s.owner_phone_verify or "") in ("voice", "voice_or_pin")
+         else "Caller ID only: set a phone PIN (Integrations → Phone calls)"},
+        {"id": "remote", "ok": bool(s.public_base_url.startswith("https://")) or not s.public_base_url,
+         "label": "Remote access", "detail": "HTTPS with a private token" if s.public_base_url else "Home network only"},
+    ]
+    return {"checks": checks, "score": sum(1 for c in checks if c["ok"]), "out_of": len(checks),
+            "lockdown": edwin.lockdown_on, "encrypt_secrets": s.encrypt_secrets, "label_untrusted": s.label_untrusted}
+
+
+@app.get("/api/security")
+async def security_get(request: Request):
+    authed(request)
+    return _security_report()
+
+
+@app.post("/api/security")
+async def security_post(request: Request):
+    """{lockdown: bool} | {action: "encrypt"} (re-saves every secret encrypted)"""
+    authed(request)
+    b = await request.json()
+    if "lockdown" in b:
+        edwin.set_lockdown(bool(b["lockdown"]), by="HUD")
+    if b.get("action") == "encrypt":
+        from .config import reseal_all
+        if not edwin.settings.encrypt_secrets:
+            edwin.apply_settings({"encrypt_secrets": True})
+        reseal_all(edwin.settings)
+        edwin.db.reseal_kv()
+        edwin.db.log("security", {"encrypted": True})
+    if b.get("action") == "untrusted":
+        edwin.apply_settings({"label_untrusted": True})
+    return _security_report()
+
+
+@app.get("/api/audit")
+async def audit_log(request: Request, kind: str = "", q: str = "", limit: int = 200, days: float = 30):
+    """Everything Edwin did: tools run, calls, texts, automations, logins, settings changes."""
+    authed(request)
+    sql, args = "SELECT id, ts, kind, data FROM activity WHERE ts > ?", [time.time() - days * 86400]
+    if kind:
+        sql += " AND kind = ?"
+        args.append(kind)
+    if q:
+        sql += " AND data LIKE ?"
+        args.append(f"%{q}%")
+    rows = edwin.db.query(sql + " ORDER BY id DESC LIMIT ?", args + [min(int(limit), 1000)])
+    kinds = [r["kind"] for r in edwin.db.query("SELECT DISTINCT kind FROM activity ORDER BY kind")]
+    return {"entries": rows, "kinds": kinds,
+            "total": edwin.db.one("SELECT COUNT(*) n FROM activity WHERE ts > ?", (time.time() - days * 86400,))["n"]}
 
 
 # ── Local AI (Ollama) ───────────────────────────────────────────────
@@ -1353,6 +1580,12 @@ async def ws(websocket: WebSocket):
             elif t == "location":
                 if m.get("device_key"):
                     spawn(e.presence.gps_update(m["device_key"], m.get("lat"), m.get("lon"), m.get("accuracy")))
+            elif t == "vision_frame":
+                data = m.get("data") or ""
+                if 1000 < len(data) < 3_000_000:
+                    client.vision = {"data": data, "source": m.get("source", "camera"), "ts": time.time()}
+            elif t == "vision_stop":
+                client.vision = None
             elif t == "session":
                 client.session_id = m.get("session") or "main"
             elif t == "ping":

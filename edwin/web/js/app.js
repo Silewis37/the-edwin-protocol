@@ -8,6 +8,7 @@ import { setSpeaker, contactsChanged, showVerify } from "./people_ui.js";
 import { applyBrand } from "./brand.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
+import { initExtras, onEvent as extrasEvent, startLive, stopLive, liveActive, callExtras, callLine } from "./extras_ui.js";
 
 const LS = {
   get: (k, d) => { try { const v = localStorage.getItem("edwin." + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -74,6 +75,7 @@ async function boot() {
   watchMidnight();
   connect();
   startDashboard();
+  initExtras(ctx);
   resumeIfUpdating();
   loadHistory();
   setMicMode(S.micMode, true);
@@ -164,7 +166,8 @@ function onEvent(m) {
     case "suggestions": showSuggestions(m); break;
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
-    case "status": if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
+    case "brief": case "automations": extrasEvent(m); break;
+    case "status": if ("lockdown" in m) $("#chip-lockdown").hidden = !m.lockdown; if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
     case "call": renderCall(m); if (m.state === "ended") dashboardNudge(); break;
     case "local_pull":
       document.dispatchEvent(new CustomEvent("local_pull", { detail: m }));
@@ -416,7 +419,10 @@ function renderCall(c) {
       live ? h("button", { class: "call-x", title: "Hang up", "aria-label": "Hang up", onclick: () => api("/api/phone", { method: "POST", body: { action: "hangup", id: c.id } }) }, "✕")
            : h("button", { class: "call-x", title: "Close", "aria-label": "Close", onclick: () => el.remove() }, "✕")),
     h("div", { class: "call-who" }, who), h("div", { class: "call-num" }, `${c.number}${c.state === "on the call" ? ` · ${mins}:${secs}` : ""}`),
-    ...(live ? (c.transcript || []).slice(-3).map(([w, t]) => h("div", { class: "call-line" }, h("b", {}, w + ": "), t)) : []),
+    c.language && live ? h("div", { class: "call-num" }, `${c.language} ⇄ English`) : null,
+    c.screening ? h("div", { class: "call-ask" }, "Screening an unknown caller") : null,
+    ...(live ? (c.transcript || []).slice(c.screening ? -4 : -3).map((ln) => callLine(ln)) : []),
+    ...(live ? callExtras(c) : []),
     !live && c.summary ? h("div", { class: "call-summary" }, c.summary) : null,
     !live && c.needs_decision ? h("div", { class: "call-ask" }, "Needs your decision — tell Edwin what to do.") : null].filter(Boolean));
   if (!live) setTimeout(() => { if (!calls[c.id] || ["ended", "busy", "no answer", "failed", "canceled"].includes(calls[c.id].state)) el.remove(); }, c.needs_decision ? 120000 : 30000);
@@ -524,6 +530,7 @@ async function refreshState() {
   if (st.settings.local_mode === "local" && st.settings.local_model) $("#chip-model").textContent = `Local · ${st.settings.local_model}`;
   else $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
   $("#chip-privacy").hidden = !st.privacy;
+  $("#chip-lockdown").hidden = !st.lockdown;
   setStandby(!!st.standby);
   renderPresence(st.presence); renderPower(st.usage); renderMetrics(st.metrics); renderJobs(st.jobs);
   if (!st.settings.anthropic_api_key && !refreshState.nagged) {
@@ -750,7 +757,8 @@ function wireUI() {
   // capture + quick actions
   const extra = h("div", { class: "row", style: "gap:4px" },
     h("button", { type: "button", class: "toggle", title: "Show Edwin your screen", onclick: () => grab("screen") }, "Screen"),
-    h("button", { type: "button", class: "toggle", title: "Show Edwin your camera", onclick: () => grab("camera") }, "Camera"));
+    h("button", { type: "button", class: "toggle", title: "Show Edwin your camera", onclick: () => grab("camera") }, "Camera"),
+    h("button", { type: "button", class: "toggle live-btn", title: "Live vision: Edwin keeps watching your camera while you talk (Shift-click for your screen)", onclick: (e) => liveActive() ? stopLive() : startLive(e.shiftKey ? "screen" : "camera") }, "Live"));
   $("#composer").insertBefore(extra, $("#btn-deep"));
   const quick = h("div", { class: "row", style: "flex-wrap:wrap;justify-content:center;margin-bottom:10px" },
     ...[["Briefing", "Run the morning protocol."], ["Weather", "What's the weather looking like?"], ["Situation report", "Engage the situation report protocol."],
@@ -773,6 +781,6 @@ function renderPersonas(meta) {
   };
 }
 
-const ctx = { get state() { return S.state; }, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
+const ctx = { get state() { return S.state; }, profile: () => S.profile || "", refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
 
 boot();

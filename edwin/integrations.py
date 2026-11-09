@@ -111,10 +111,11 @@ CATALOG: list[Integration] = [
                       "Edwin shows your chat ID in the activity feed — add it to Allowed chats.",
                 fields=[F("telegram_bot_token", "Bot token", "secret"),
                         F("telegram_allowed_chats", "Allowed chat IDs", "text", "Comma-separated")]),
-    Integration("phone", "Phone calls", "Messaging",
+    Integration("phone", "Phone calls & texts", "Messaging",
                 "Edwin makes real phone calls: books tables and appointments for you (he says he's an AI, stays within "
-                "your brief and checks with you before agreeing to anything else), rings your phone for reminders, "
-                "and answers when you call his number — the full Edwin by voice, from anywhere.",
+                "your brief and checks with you before agreeing to anything else, and can speak the business's "
+                "language), rings your phone for reminders, screens calls, writes call notes, and answers when you "
+                "call or text his number — the full Edwin by voice or text, from anywhere.",
                 cost="≈ $1.75/month with SignalWire (number $0.50 + about 1¢ a minute); Twilio ≈ $3",
                 needs=["phone_account_sid", "phone_auth_token", "phone_number"], default_on=True,
                 setup="SignalWire (cheapest) or Twilio: buy a number, copy the IDs below, give Edwin an https Public URL, "
@@ -133,8 +134,14 @@ CATALOG: list[Integration] = [
                         F("phone_calls_per_hour", "Most calls per hour", "number"),
                         F("phone_allow_international", "Allow international calls", "bool"),
                         F("phone_keep_transcripts", "Keep call transcripts", "bool", "Off: only the summary is kept"),
+                        F("phone_screening", "Screen unknown callers", "bool", "A live card with Pick up · Ask who · Take a message · Block"),
+                        F("call_notes", "Call notes after every call", "bool", "Summary and to-dos, searchable (“what did the plumber say?”)"),
+                        F("sms_enabled", "Answer text messages", "bool", "Set the number's “A message comes in” webhook to the address shown below"),
+                        F("sms_auto_reply", "Reply to unknown texters once a day", "bool", "“I've passed your message on”"),
+                        F("sms_unlock_minutes", "After a texted PIN, stay verified for (minutes)", "number"),
+                        F("sms_per_hour", "Most texts Edwin may send per hour", "number"),
                         F("public_base_url", "Public URL (https)", "text", "How the phone company reaches Edwin — see the guide")],
-                tools_hint="“Call Luigi's and book a table for three at 7” · “Call me in ten minutes” · “Ring my phone for reminders”"),
+                tools_hint="“Call Luigi's and book a table for three at 7” · “Call the taquería in Spanish” · “Text Ana I'm running late” · “What did the plumber say?”"),
     Integration("ntfy", "Phone push alerts (ntfy)", "Messaging",
                 "Edwin pushes alerts to your iPhone/Android via the free ntfy app. No account needed.",
                 needs=["ntfy_topic"],

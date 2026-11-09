@@ -75,13 +75,47 @@ class DB:
             return self.conn.execute(sql, tuple(params)).lastrowid
 
     # ── key/value ───────────────────────────────────────────────────
+    SEALED_PREFIXES = ("oauth:", "phone_secret")   # sign-in tokens and webhook secrets: encrypted at rest
+    seal_secrets = True                            # follows Settings → Security → encrypt secrets
+
     def kv_get(self, k: str, default: Any = None) -> Any:
         r = self.one("SELECT v FROM kv WHERE k=?", (k,))
-        return json.loads(r["v"]) if r else default
+        if not r:
+            return default
+        v = json.loads(r["v"])
+        if k.startswith(self.SEALED_PREFIXES) and isinstance(v, str) and v.startswith("enc1"):
+            from . import secretbox
+            try:
+                out = secretbox.unseal(v)
+                return default if out is None else out
+            except Exception:
+                return default
+        return v
 
     def kv_set(self, k: str, v: Any) -> None:
+        if k.startswith(self.SEALED_PREFIXES) and self.seal_secrets:
+            from . import secretbox
+            try:
+                if secretbox.available():
+                    v = secretbox.seal(v)
+            except Exception:
+                pass
         self.execute("INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
                      (k, json.dumps(v)))
+
+    def reseal_kv(self) -> int:
+        """Re-save every protected kv entry so it matches seal_secrets. Returns how many were rewritten."""
+        n = 0
+        for r in self.query("SELECT k FROM kv"):
+            if r["k"].startswith(self.SEALED_PREFIXES):
+                self.kv_set(r["k"], self.kv_get(r["k"]))
+                n += 1
+        return n
+
+    def kv_sealed_report(self) -> dict:
+        rows = [r for r in self.query("SELECT k, v FROM kv") if r["k"].startswith(self.SEALED_PREFIXES)]
+        enc = sum(1 for r in rows if r["v"].startswith('"enc1'))
+        return {"total": len(rows), "encrypted": enc, "plain": len(rows) - enc}
 
     # ── activity log ────────────────────────────────────────────────
     def log(self, kind: str, data: Any) -> None:

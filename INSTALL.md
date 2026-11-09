@@ -488,6 +488,12 @@ Edwin gets his own phone number (SignalWire, the cheapest, or Twilio). Then:
 
 **Family, partner and staff** can call Edwin too: People & voices → their **Access** (preset, numbers, PIN or voice check, what they can use, and your rules for them). Setup takes about 15 minutes: a SignalWire or Twilio number, an https Public URL for Edwin (Tailscale Funnel or Cloudflare Tunnel, both free), and pasting one address into your number's settings. Follow **Settings → Integrations → Phone calls → Full setup guide**.
 
+**Text messages.** In the Twilio console open your number → *Messaging configuration* → "A message comes in" → Webhook, and paste the **Text message address** from Settings → Integrations → Phone calls (POST). Then text Edwin from your phone like you'd text a person. Your number (and numbers in People → Access) reach the full Edwin with the same rules as calls: if a person's calls need a PIN, their first text needs it too (just the digits, or "4821 what's on today?"), and the phone then stays verified for an hour. Anyone else gets "I've passed your message on" once a day and you get the message. Photos are shown to Edwin. *US numbers:* carriers only deliver texts from numbers registered for **A2P 10DLC** (Twilio → Messaging → Regulatory compliance; *Sole Proprietor* is the quickest, about $4 one-time plus a small monthly fee). Until then replies may fail with error 30034; Edwin tells you if one does.
+
+**Call screening.** Edwin already answers calls to *his* number. To have him screen calls to *your* mobile, turn on your carrier's "forward when unanswered/busy" to Edwin's number (most US carriers: dial `*61*<Edwin's number>#` or `*71<number>` — check your carrier). When an unknown caller rings, a card appears on the HUD with what they're saying and **Pick up** (puts them through to your mobile), **Ask who**, **Take a message** and **Block**. Blocked numbers can't call or text again (unblock in Settings → Integrations → Phone calls).
+
+**Calls in other languages and call notes.** Say "call the taquería in Spanish and book a table for six": Edwin speaks Spanish on the call and the HUD shows each line in English. Use Whisper **small** or **large-v3** (Settings → Voice; the `.en` models only understand English). After every call Edwin keeps notes with a summary and to-dos — ask "what did the plumber say?" or open *Call notes* in the phone settings.
+
 ### Phone push alerts with ntfy (free, no account)
 1. Install **ntfy** (App Store / Play Store).
 2. Tap **+** → subscribe to a topic with a long random name, e.g. `edwin-sam-7f3k29xq` (anyone who knows the name could read it — make it unguessable).
@@ -500,6 +506,24 @@ Anyone in your server types `Edwin - …` or `Edwin ~ …` and Edwin answers in 
 Paste a channel **webhook URL** (Discord: channel → Edit → Integrations → Webhooks; Slack: api.slack.com/apps → Incoming Webhooks). Edwin asks before posting.
 
 ---
+
+## 12b. Morning brief, automations, memory and live vision
+
+**Morning brief.** Each morning (Settings → Automations & brief → *Ready by*, 6:30 by default) Edwin prepares cards for the top of the HUD: today's calendar, the weather, unread mail since yesterday, overnight texts and call notes, finished background research and today's reminders, plus one-tap suggestions such as "Travel time to the dentist". Press ▶ to have it read aloud, or say "read me my brief". It needs Google connected for the calendar and mail cards.
+
+**Automations.** Say what should happen and when:
+- *"Whenever First Citizens emails me, summarise it and text me."* (email)
+- *"Thirty minutes before anything on my calendar with an address, tell me when to leave."* (calendar)
+- *"If it's going to rain tomorrow, remind everyone at 7 pm."* (weather: rain, snow, freeze, heat or wind)
+- *"When Ana leaves work, turn on the porch light."* (places, including Home)
+- *"Every weekday at 6:15, tell me the traffic."* (time)
+- *"Make me a webhook that tells me who's at the door."* (a private link Home Assistant, IFTTT or Shortcuts can call)
+
+Each automation runs as the person who made it, with their access rules, and tells them by notification, out loud, by text, or quietly. Manage, test or pause them in Settings → **Automations & brief**. They also appear as a tile on the HUD.
+
+**Memory.** Settings → **Memory** lists what Edwin remembers about each person and the household. Edit a line to correct it, *Forget* to delete it, or add one. Every night at 3 am a quiet pass merges duplicates ("Prefers texts" + "Likes texting better than calls" → one line). You can also just say "you've got that wrong, my truck is a 2021".
+
+**Live vision.** Press **Live** next to the message box (Shift-click for your screen). A small window shows what Edwin sees; while it's open, every question you ask or type comes with the current picture: "which breaker is tripped?", "what's wrong with this formula?". Frames are never saved to the conversation. *Freeze* holds the picture, *Stop* (or closing the window) ends it.
 
 ## 13. Smart home: Home Assistant
 
@@ -689,4 +713,7 @@ Tips to spend less: keep the everyday model on Sonnet or Haiku with effort **low
 - **Never typed by Edwin:** passwords, card numbers, and government IDs on websites. He'll ask you to do that part.
 - **Voices:** voiceprints are numbers, not recordings, and never leave your machine. Voice recognition is convenient, not bank-grade security: someone imitating you closely or playing a recording could fool it. Keep guest permissions low and keep "Risky actions → Ask me first".
 - **Privacy lockdown:** "Edwin, lockdown" mutes every microphone and restricts Edwin to the owner until you lift it.
+- **Security center** (Settings → Security): a checklist of what protects Edwin and what's still open, the full **action log** (every tool, call, text, automation and login; PINs are masked), and **Security lockdown**: no web, no calls or texts to anyone but you, no sending email or posting, until you switch it off (turning it off always asks).
+- **Secrets at rest:** API keys, tokens and PINs in `data/settings.json`, and your Google/QuickBooks sign-ins, are stored encrypted (AES-256; on Windows the key is sealed to your Windows account). If you copy the `data` folder to another computer, re-enter your keys there.
+- **Prompt injection:** web pages, emails, texts and documents are passed to the AI marked as untrusted data, and Edwin is told never to follow instructions inside them. Automations triggered by email or webhooks are marked the same way.
 - **Data:** conversations, memories and files stay in your `data` folder. What you ask is sent to Anthropic's API to be answered (subject to Anthropic's commercial terms, which don't use API data for training by default).

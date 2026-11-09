@@ -185,6 +185,12 @@ class Locations:
         self.edwin.db.log("place", {"device": device["name"], "who": who, "from": old, "to": new, "title": title})
         if self.s.place_alerts:
             await self.edwin.notify("Places", msg, speak=False)
+        routines = getattr(self.edwin, "routines", None)
+        if routines is not None:
+            if old:
+                await routines.on_place(who, old, "leave")
+            if new:
+                await routines.on_place(who, new, "arrive")
 
     # ── reading ──
     def history(self, device: str, start: float, end: float) -> list[dict]:

@@ -18,6 +18,7 @@ class Client:
     kind: str = "hud"               # hud | cli | sensor
     speaker: str = ""               # last identified speaker on this client
     computer: str = ""              # which Edwin computer this HUD is open on (for typing logins, Windows Hello)
+    vision: dict | None = None      # live vision: {"data": jpeg base64, "source": camera|screen, "ts"}
     connected: float = field(default_factory=time.time)
 
 

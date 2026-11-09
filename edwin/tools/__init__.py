@@ -15,8 +15,15 @@ log = logging.getLogger("edwin.tools")
 
 MODULES = [
     "core", "memory", "lists", "creative", "tracker", "scheduler", "files", "code", "browser", "presence_tools",
-    "devices", "apps_tools", "phone_tools", "access_tools", "contacts_tools", "vault_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
+    "devices", "apps_tools", "phone_tools", "routines_tools", "access_tools", "contacts_tools", "vault_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
 ]
+
+
+# Switched off while Settings → Security → Lockdown is on (sms_send/phone_call also refuse anyone but the owner).
+LOCKDOWN_BLOCKED = {"browser", "http_request", "rapidapi_call", "open_url", "phone_call", "gmail_send", "email_send",
+                    "telegram_send", "discord_post", "discord_bot_send", "slack_post", "github", "python_run",
+                    "shell_run", "plugin_create", "update_self", "website_monitor", "file_share",
+                    "quickbooks_create_invoice", "quickbooks_create_estimate"}
 
 
 class Registry:
@@ -49,6 +56,8 @@ class Registry:
             return False
 
     def allowed(self, t: Tool, person: Person) -> bool:
+        if t.name in LOCKDOWN_BLOCKED and self.edwin.lockdown_on:
+            return False
         acc = getattr(self.edwin, "access", None)
         decided = acc.allowed(t, person) if acc else None
         if decided is not None:
@@ -61,7 +70,7 @@ class Registry:
         return [t.spec() for t in self.tools.values() if self._active(t) and self.allowed(t, person)]
 
     def web_allowed(self, person: Person) -> bool:
-        return True
+        return not self.edwin.lockdown_on
 
     def active(self) -> list[Tool]:
         return [t for t in self.tools.values() if self._active(t)]

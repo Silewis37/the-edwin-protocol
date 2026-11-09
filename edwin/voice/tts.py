@@ -56,9 +56,14 @@ class TTS:
     def provider(self) -> str:
         return self.edwin.settings.tts_provider
 
-    async def synth(self, text: str) -> tuple[bytes, str] | None:
-        """Returns (audio bytes, mime) or None if the browser should speak instead."""
+    async def synth(self, text: str, language: str = "") -> tuple[bytes, str] | None:
+        """Returns (audio bytes, mime) or None if the browser should speak instead. language (e.g. "Spanish") picks
+        a native Edge voice for phone calls in that language; ElevenLabs/OpenAI voices speak it as they are."""
         s = self.edwin.settings
+        lang_voice = ""
+        if language:
+            from ..phone import language_voice
+            lang_voice = language_voice(language)
         p = self.provider
         text = text.strip()
         if not text or p in ("browser", "none"):
@@ -66,7 +71,7 @@ class TTS:
         try:
             if p == "edge":
                 import edge_tts
-                com = edge_tts.Communicate(text, s.tts_voice or "en-GB-RyanNeural", rate=s.tts_rate or "+0%",
+                com = edge_tts.Communicate(text, lang_voice or s.tts_voice or "en-GB-RyanNeural", rate=s.tts_rate or "+0%",
                                            pitch=s.tts_pitch or "+0Hz")
                 buf = bytearray()
                 async for chunk in com.stream():

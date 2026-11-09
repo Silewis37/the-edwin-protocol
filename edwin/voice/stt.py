@@ -54,10 +54,16 @@ class STT:
             self.error = self.error or str(ex)
             return False
 
-    def transcribe(self, audio: np.ndarray, hint_words: list[str] | None = None) -> str:
+    def transcribe(self, audio: np.ndarray, hint_words: list[str] | None = None, language: str | None = None) -> str:
         model = self._load()
         prompt = ", ".join(hint_words or ["Edwin"]) + "."
         lang = "en" if self.settings.whisper_model.endswith(".en") else None
+        if language and language != "en":
+            if self.settings.whisper_model.endswith(".en"):
+                log.warning("whisper model %s only understands English; use small or large-v3 for %s calls",
+                            self.settings.whisper_model, language)
+            else:
+                lang = language
         segments, _info = model.transcribe(audio, language=lang, beam_size=1, best_of=1, temperature=0.0,
                                            initial_prompt=prompt, condition_on_previous_text=False,
                                            vad_filter=True, vad_parameters={"min_silence_duration_ms": 400})
