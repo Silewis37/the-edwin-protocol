@@ -93,6 +93,7 @@ class Settings:
     encrypt_secrets: bool = True              # keep API keys, tokens and PINs encrypted in settings.json
     label_untrusted: bool = True              # mark web pages, emails and texts as data, never instructions
     live_vision_seconds: float = 2.0          # how often live camera/screen frames are refreshed
+    agent_callout: bool = True                # say an agent's name ("Forge, …") to switch to that agent and ask it
     hud_layouts: dict = field(default_factory=dict)   # HUD looks: {"default": {...}, "<person>": {...}} (edwin/hud.py)
     # Worldwide location (OwnTracks / Shortcuts / MacroDroid) — see edwin/locations.py
     location_tracking: bool = True            # keep a history of GPS fixes from registered phones

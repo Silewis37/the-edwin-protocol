@@ -3,7 +3,7 @@
 // device. Edwin can change it too ("Edwin, make the HUD red").
 import { $, $$, h, api, toast } from "./ui.js";
 import { setReactorTheme } from "./reactor.js";
-import { initWidgets, syncWidgets, catalog, loadModes, setModeListener, openModeEditor } from "./widgets_ui.js";
+import { initWidgets, syncWidgets, catalog, loadModes, setModeListener, openModeEditor, setBaseTheme } from "./widgets_ui.js";
 
 export const DEFAULT_QUICK = [
   { label: "Briefing", say: "Read me my morning brief." },
@@ -39,7 +39,7 @@ export const DEFAULTS = {
   theme: "arc", accent: THEMES.arc.accent, core: THEMES.arc.core, font: "saira", zoom: 1, density: "comfortable",
   background: "grid", glow: 1, reactor: "rings", reactorSize: "m", layout: "classic", clock: "auto",
   showQuick: true, quick: DEFAULT_QUICK, hidden: [], order: { rail: [], deck: [] },
-  showModes: true, widgets: [],
+  showModes: true, showAgents: true, widgets: [],
 };
 let modeOverride = null;              // the active mode's reactor colours (Coding = green, Business = gold…)
 let CAT = [];
@@ -93,12 +93,14 @@ export function apply(cfg) {
     document.head.append(h("link", { rel: "stylesheet", href: `https://fonts.googleapis.com/css2?family=${f.g}&display=swap` }));
   }
   root.setProperty("--font", f.css);
-  for (const x of ["no-modes", "bg-plain", "bg-glow", "bg-scan", "dense", "glow-off", "no-quick", "reactor-s", "reactor-l", "reactor-hidden", "layout-mirror", "layout-focus"]) b.remove(x);
+  for (const x of ["no-agents", "no-modes", "bg-plain", "bg-glow", "bg-scan", "dense", "glow-off", "no-quick", "reactor-s", "reactor-l", "reactor-hidden", "layout-mirror", "layout-focus"]) b.remove(x);
   if (c.background !== "grid") b.add(`bg-${c.background}`);
   if (c.density === "compact") b.add("dense");
   if (c.glow === 0) b.add("glow-off");
   if (!c.showQuick) b.add("no-quick");
   if (!c.showModes) b.add("no-modes");
+  if (!c.showAgents) b.add("no-agents");
+  setBaseTheme({ ice: rgb(c.accent), arc: rgb(c.core), style: c.reactor });
   if (c.reactorSize === "s") b.add("reactor-s");
   if (c.reactorSize === "l") b.add("reactor-l");
   if (c.reactorSize === "hidden") b.add("reactor-hidden");
@@ -340,7 +342,8 @@ export function openHudEditor(initial) {
     wl,
     h("h3", {}, "Modes"),
     h("label", { class: "switch", style: "display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: draft.showModes, onchange: (e) => { draft.showModes = e.target.checked; live(); } }), "Show mode chips under the reactor"),
-    h("button", { class: "btn small", type: "button", onclick: () => openModeEditor() }, "Create and edit modes…"),
+    h("label", { class: "switch", style: "display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: draft.showAgents, onchange: (e) => { draft.showAgents = e.target.checked; live(); } }), "Show my 3 most recent agents around the reactor"),
+    h("button", { class: "btn small", type: "button", onclick: () => openModeEditor() }, "Create and edit modes & agent names…"),
     h("h3", {}, "Quick buttons"),
     h("label", { class: "switch", style: "display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: draft.showQuick, onchange: (e) => { draft.showQuick = e.target.checked; live(); } }), "Show quick buttons under the reactor"),
     qa,

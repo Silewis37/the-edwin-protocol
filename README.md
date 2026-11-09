@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version%201.16-8fe3ff?style=for-the-badge" alt="version 1.16"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+  <img src="https://img.shields.io/badge/version%201.17-8fe3ff?style=for-the-badge" alt="version 1.17"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
 </p>
 
 <p align="center">
@@ -73,7 +73,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 - Claude for real thinking, with **Deep** and **Research** modes
 - **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
 - Web search with sources, his own browser, Python, files, charts
-- **Modes & agents**: Coding, Business, Research, Home or your own, each with its own instructions, tools, AI and **reactor colour**; switch with a tap or "switch to coding mode"
+- **Modes & agents**: Coding (Forge), Business (Ledger), Research (Atlas), Home (Hearth) or your own, each with its own name, instructions, tools, AI and **reactor colour**. Your 3 most recent agents stand around the main reactor; tap one, or just call it: *"Forge, run the tests"*
 - **Live vision**: keep your camera or screen open and just talk about what he sees
 - **Memory you can see**: edit or forget anything, tidied up every night
 - Every reply labelled with the AI that wrote it

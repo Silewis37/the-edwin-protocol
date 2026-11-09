@@ -378,9 +378,13 @@ class Edwin:
                 pass
 
     # ── names ──
-    def wake_names(self) -> list[str]:
+    def wake_names(self, agents: bool = True) -> list[str]:
+        """Names that wake the assistant (plus agent names when call-outs are on)."""
         from .names import wake_names
-        return wake_names(self.settings, list(self.people.assistant_names().values()))
+        extra = list(self.people.assistant_names().values())
+        if agents and self.settings.agent_callout and getattr(self, "modes", None):
+            extra += self.modes.agent_names()
+        return wake_names(self.settings, extra)
 
     def name_for(self, person: Person | None) -> str:
         """What this person calls the assistant (their own name for him, or the usual one)."""
@@ -408,8 +412,10 @@ class Edwin:
         meta = self.sessions.meta(session_id)
         pz = self.modes.current(person, session_id)
         if pz:
-            extra.append(f"# Active mode: {pz['name']}\n{pz.get('instructions', '')}\n(Say so if asked what mode "
-                         "you're in. 'Switch to normal' or another mode name changes it.)")
+            who = (f" — you are the agent called {pz['agent']} (introduce yourself as {pz['agent']}, "
+                   f"{self.settings.assistant_name}'s {pz['name'].lower()} agent)") if pz.get("agent") else ""
+            extra.append(f"# Active mode: {pz['name']}{who}\n{pz.get('instructions', '')}\n(Say so if asked what "
+                         "mode you're in. 'Switch to normal', another mode or another agent's name changes it.)")
         if meta.get("instructions"):
             extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
         if session_id.startswith("tmp-"):

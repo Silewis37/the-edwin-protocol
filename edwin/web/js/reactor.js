@@ -1,18 +1,19 @@
 // The arc reactor: Edwin's face. Reacts to your voice (listening), thought (gold), and his own speech.
-let ICE = [143, 227, 255], ARC = [232, 251, 255];
+const G = { ice: [143, 227, 255], arc: [232, 251, 255], style: "rings", glow: 1 };
 const GOLD = [255, 181, 71], HAZE = [94, 125, 143], RED = [255, 90, 78];
-let STYLE = "rings", GLOW = 1;
-// HUD customizer: accent / core colours ([r,g,b]), style rings | minimal | orb, glow 0..1.5
+// HUD customizer: accent / core colours ([r,g,b]), style rings | minimal | orb, glow 0..1.5 — for the main reactor.
+// A reactor can also carry its own theme (the agents shown beside the main one).
 export function setReactorTheme({ ice, arc, style, glow } = {}) {
-  if (ice) ICE = ice;
-  if (arc) ARC = arc;
-  if (style) STYLE = style;
-  if (glow != null && Number.isFinite(+glow)) GLOW = +glow;
+  if (ice) G.ice = ice;
+  if (arc) G.arc = arc;
+  if (style) G.style = style;
+  if (glow != null && Number.isFinite(+glow)) G.glow = +glow;
 }
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 export class Reactor {
-  constructor(canvas) {
+  constructor(canvas, theme = null) {
+    this.theme = theme;      // null = follow the HUD theme
     this.c = canvas;
     this.g = canvas.getContext("2d");
     this.state = "offline";
@@ -46,6 +47,9 @@ export class Reactor {
   }
 
   draw() {
+    const T = this.theme || {};
+    const ICE = T.ice || G.ice, ARC = T.arc || G.arc, STYLE = T.style || G.style, GLOW = T.glow ?? G.glow;
+    this._t = { ARC, GLOW };
     const g = this.g, W = this.c.width, H = this.c.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 * 0.92;
     g.clearRect(0, 0, W, H);
     const st = this.state;
@@ -138,6 +142,7 @@ export class Reactor {
 
   // "Orb": a soft breathing sphere, no rings
   drawOrb(g, cx, cy, R, base, lv, t, st, alive) {
+    const { ARC, GLOW } = this._t;
     const pulse = alive ? 1 + lv * 0.35 + Math.sin(t * (st === "thinking" ? 5 : 1.3)) * 0.03 : 1;
     const r = R * 0.55 * pulse;
     const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, R);

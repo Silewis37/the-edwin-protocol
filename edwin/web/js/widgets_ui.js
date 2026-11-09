@@ -1,6 +1,7 @@
 // HUD widgets (a tile per integration, chosen in the customizer) and modes / agents (chips under the reactor,
 // each with its own reactor colour, editable right here).
 import { $, $$, h, api, toast, timeAgo } from "./ui.js";
+import { Reactor } from "./reactor.js";
 
 let C = null;
 const timers = new Map();
@@ -67,13 +68,49 @@ export async function loadModes() {
   try { MODES = await api(`/api/modes?person=${encodeURIComponent(C?.profile?.() || "")}`); } catch { return; }
   drawChips();
   onMode(activeMode());
+  drawAgents();
+}
+
+// ── the 3 most recent agents: the active one is the main reactor, the other two stand behind it, one each side ──
+const rgbOf = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ""); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+let BASE = { ice: null, arc: null, style: "rings" };
+export function setBaseTheme(t) { BASE = t; drawAgents(); if (MODES.modes.length) drawChips(); }
+const sides = {};
+function drawAgents() {
+  const wrap = $(".reactor-wrap");
+  if (!wrap || !MODES.recent) return;
+  let main = $("#agent-name");
+  if (!main) { main = h("div", { id: "agent-name", class: "agent-name", "aria-live": "polite" }); wrap.append(main); }
+  const [cur, ...others] = MODES.recent;
+  main.textContent = cur?.label || "";
+  main.title = cur?.name ? `${cur.name} mode` : "Normal";
+  ["left", "right"].forEach((side, i) => {
+    const a = others[i];
+    let s = sides[side];
+    if (!s) {
+      const cv = h("canvas", { "aria-hidden": "true" });
+      const lab = h("span", { class: "agent-side-name" });
+      const el = h("button", { type: "button", class: `agent-side ${side}`, onclick: () => s.agent != null && switchMode(s.agent) }, cv, lab);
+      wrap.prepend(el);
+      s = sides[side] = { el, lab, reactor: new Reactor(cv, {}) };
+      s.reactor.setState("idle");
+    }
+    s.el.hidden = !a;
+    if (!a) return;
+    s.agent = a.name;
+    s.lab.textContent = a.label;
+    s.el.title = `Switch to ${a.label}${a.name ? ` (${a.name} mode)` : ""}`;
+    s.el.setAttribute("aria-label", s.el.title);
+    s.reactor.theme = { ice: rgbOf(a.color) || BASE.ice, arc: rgbOf(a.core) || BASE.arc, style: a.reactor || BASE.style, glow: 0.7 };
+  });
 }
 function drawChips() {
   let bar = $("#mode-bar");
   if (!bar) { bar = h("div", { id: "mode-bar", class: "mode-bar", role: "group", "aria-label": "Mode" }); $("#caption")?.after(bar); }
   bar.innerHTML = "";
+  const base = BASE.ice ? "#" + BASE.ice.map((x) => x.toString(16).padStart(2, "0")).join("") : "";
   const chip = (name, color) => h("button", {
-    type: "button", class: "mode-chip" + ((MODES.active || "") === name ? " on" : ""), style: color ? `--mc:${color}` : "",
+    type: "button", class: "mode-chip" + ((MODES.active || "") === name ? " on" : ""), style: (color || base) ? `--mc:${color || base}` : "",
     "aria-pressed": String((MODES.active || "") === name), title: name ? `${name} mode` : "Normal",
     onclick: () => switchMode(name) }, h("i", {}), name || "Normal");
   bar.append(chip("", ""), ...MODES.modes.map((m) => chip(m.name, m.color || "")),
@@ -100,7 +137,9 @@ export async function openModeEditor() {
       const ins = h("textarea", { rows: 3, "aria-label": "Instructions", oninput: (e) => { m.instructions = e.target.value; } }); ins.value = m.instructions || "";
       box.append(h("div", { class: "mode-card", style: `--mc:${m.color || "var(--ice)"}` },
         h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:end" },
-          h("label", {}, "Name", h("input", { type: "text", value: m.name, oninput: (e) => { m.name = e.target.value; } })),
+          h("label", {}, "Mode", h("input", { type: "text", value: m.name, size: 10, oninput: (e) => { m.name = e.target.value; } })),
+          h("label", { title: "What you call this agent, e.g. Forge. Shown under its reactor; say it to switch to it." }, "Agent name",
+            h("input", { type: "text", value: m.agent || "", size: 10, placeholder: "e.g. Forge", oninput: (e) => { m.agent = e.target.value; } })),
           h("label", {}, "Reactor", h("input", { type: "color", value: m.color || "#8FE3FF", oninput: (e) => { m.color = e.target.value; e.target.closest(".mode-card").style.setProperty("--mc", m.color); } })),
           h("label", {}, "Core", h("input", { type: "color", value: m.core || "#E8FBFF", oninput: (e) => { m.core = e.target.value; } })),
           h("label", {}, "Style", h("select", { onchange: (e) => { m.reactor = e.target.value; } },
@@ -116,7 +155,10 @@ export async function openModeEditor() {
   const ov = h("div", { class: "mode-ed", role: "dialog", "aria-label": "Modes" },
     h("div", { class: "mode-ed-in" },
       h("h2", {}, "Modes & agents", h("button", { class: "icon-btn small", style: "margin-left:auto", "aria-label": "Close", onclick: () => ov.remove() }, "×")),
-      h("p", { class: "tiny" }, "Each mode is an agent with its own instructions, reactor colour, AI and tools. Switch with the chips under the reactor or say “switch to coding mode”."),
+      h("p", { class: "tiny" }, "Each mode is an agent with its own name, instructions, reactor colour, AI and tools. Your three most recent agents stand around the main reactor; tap one to switch."),
+      h("label", { class: "chk", style: "display:flex;gap:8px;align-items:center" },
+        h("input", { type: "checkbox", checked: d.callout, onchange: async (e) => { await api("/api/modes", { method: "POST", body: { callout: e.target.checked } }); toast(e.target.checked ? "Call agents by name: on" : "Call agents by name: off"); } }),
+        "Call an agent by name to make it the active one (“Forge, run the tests”, “hey Ledger…”). Their names also wake Edwin."),
       box,
       h("div", { class: "row", style: "gap:8px;margin-top:10px;flex-wrap:wrap" },
         h("button", { class: "btn small", type: "button", onclick: () => { list.push({ name: "New mode", color: "#8FE3FF", model: "auto", areas: [], instructions: "" }); draw(); } }, "+ New mode"),

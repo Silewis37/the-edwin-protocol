@@ -14,22 +14,24 @@ if TYPE_CHECKING:
     from .app import Edwin
     from .tools.base import Person
 
+CALLSIGNS = {"coding": "Forge", "business": "Ledger", "research": "Atlas", "home": "Hearth", "tutor": "Sage",
+             "fun mode": "Spark", "analyst": "Vector", "editor": "Quill", "coach": "Drive"}
 BUILTIN = [
-    {"name": "Coding", "color": "#5CF2B0", "core": "#E6FFF4", "reactor": "minimal", "model": "deep",
+    {"name": "Coding", "agent": "Forge", "color": "#5CF2B0", "core": "#E6FFF4", "reactor": "minimal", "model": "deep",
      "areas": ["computers", "web", "everyday", "reminders"],
      "instructions": "You are in CODING mode: act as a senior software engineer. Be precise and concise. Read files "
                      "before changing them, show code in fenced blocks after the --- line, explain the why in one or "
                      "two spoken sentences, run Python to verify when it helps, and never guess an API: check it."},
-    {"name": "Business", "color": "#FFB547", "core": "#FFF1D6", "reactor": "rings", "model": "auto",
+    {"name": "Business", "agent": "Ledger", "color": "#FFB547", "core": "#FFF1D6", "reactor": "rings", "model": "auto",
      "areas": ["business", "email", "calendar", "contacts", "reminders", "calls", "messages", "everyday"],
      "instructions": "You are in BUSINESS mode: a sharp chief of staff. Lead with numbers and decisions, keep a "
                      "professional tone, flag risks and deadlines, draft emails in the owner's voice, and summarise "
                      "QuickBooks and inbox data into clear next actions."},
-    {"name": "Research", "color": "#4DA8FF", "core": "#DDEEFF", "reactor": "rings", "model": "deep",
+    {"name": "Research", "agent": "Atlas", "color": "#4DA8FF", "core": "#DDEEFF", "reactor": "rings", "model": "deep",
      "areas": [],
      "instructions": "You are in RESEARCH mode: search widely, compare sources, quantify, note disagreements and "
                      "uncertainty, and always cite sources after the --- line. Prefer primary sources."},
-    {"name": "Home", "color": "#B79CFF", "core": "#F1EAFF", "reactor": "orb", "model": "fast",
+    {"name": "Home", "agent": "Hearth", "color": "#B79CFF", "core": "#F1EAFF", "reactor": "orb", "model": "fast",
      "areas": ["home", "everyday", "reminders", "location", "contacts", "messages"],
      "instructions": "You are in HOME mode: warm and brief. Focus on the house, family, lights, music, reminders and "
                      "who's where. Keep answers short enough to hear across a room."},
@@ -43,6 +45,9 @@ HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 def clean(m: dict) -> dict:
     out = {"name": str(m.get("name", "")).strip()[:40], "instructions": str(m.get("instructions", ""))[:4000]}
+    agent = re.sub(r"[^\w .'-]", "", str(m.get("agent", "") or "")).strip()[:24]
+    if agent:
+        out["agent"] = agent
     for k in ("color", "core"):
         if isinstance(m.get(k), str) and HEX.match(m[k]):
             out[k] = m[k].upper()
@@ -59,8 +64,17 @@ class Modes:
         self.edwin = edwin
 
     def seed(self) -> None:
-        """Add the built-in modes once (people who deleted one don't get it back)."""
+        """Add the built-in modes once (people who deleted one don't get it back), and give the built-in ones their
+        agent names (call signs) once."""
         db = self.edwin.db
+        if not db.kv_get("modes_named", False):
+            ps = [dict(p) for p in self.edwin.settings.personas or []]
+            for p in ps:
+                if not p.get("agent") and p.get("name", "").lower() in CALLSIGNS:
+                    p["agent"] = CALLSIGNS[p["name"].lower()]
+            from .config import update_settings
+            update_settings({"personas": ps})
+            db.kv_set("modes_named", True)
         if db.kv_get("modes_seeded", False):
             return
         have = {p.get("name", "").lower() for p in self.edwin.settings.personas or []}
@@ -78,11 +92,18 @@ class Modes:
         return next((m for m in self.all() if m["name"].lower() == n), None)
 
     def save_all(self, modes: list[dict]) -> list[dict]:
-        out, seen = [], set()
+        out, seen, agents = [], set(), set()
+        reserved = {n.lower() for n in self.edwin.wake_names(agents=False)}
         for m in modes:
             c = clean(m)
             if c["name"] and c["name"].lower() not in seen:
+                a = c.get("agent", "").lower()
+                if a and (a in agents or a in reserved):
+                    raise ValueError(f"Two agents can't share the name {c['agent']} (and it can't be the "
+                                     "assistant's own name).")
                 seen.add(c["name"].lower())
+                if a:
+                    agents.add(a)
                 out.append(c)
         self.edwin.apply_settings({"personas": out})
         self.edwin.hub.broadcast_nowait({"type": "modes"})
@@ -102,10 +123,56 @@ class Modes:
         cur = self.edwin.db.kv_get("active_mode", {}) or {}
         cur[self._key(person)] = m["name"] if m else ""
         self.edwin.db.kv_set("active_mode", cur)
+        rec = self.edwin.db.kv_get("recent_modes", {}) or {}
+        k = self._key(person)
+        nm = m["name"] if m else ""
+        rec[k] = [nm] + [x for x in rec.get(k, []) if x != nm][:5]
+        self.edwin.db.kv_set("recent_modes", rec)
         self.edwin.hub.broadcast_nowait({"type": "mode", "person_id": getattr(person, "id", None),
                                          "mode": m["name"] if m else ""})
         self.edwin.db.log("mode", {"person": getattr(person, "name", ""), "mode": m["name"] if m else "default"})
         return m
+
+    def label(self, m: dict | None) -> str:
+        """What the HUD shows under a reactor: the agent's own name, else the mode's, else the assistant's."""
+        if not m:
+            return self.edwin.settings.assistant_name or "Edwin"
+        return m.get("agent") or m["name"]
+
+    def agent_names(self) -> list[str]:
+        return [m["agent"] for m in self.all() if m.get("agent")]
+
+    def recent(self, person: "Person | None") -> list[str]:
+        """The 3 most recently used agents for this person, the active one first ('' = the normal assistant)."""
+        names = [m["name"] for m in self.all()] + [""]
+        r = [n for n in (self.edwin.db.kv_get("recent_modes", {}) or {}).get(self._key(person), []) if n in names]
+        act = self.active_name(person)
+        r = [act] + [n for n in r if n != act]
+        if len(r) < 3:
+            r += [n for n in ([""] + [m["name"] for m in self.all()]) if n not in r]
+        return r[:3]
+
+    def callout(self, text: str, person: "Person | None") -> tuple[dict | None, str]:
+        """'Forge, fix this test' / 'hey Ledger…' / '…, Atlas?' → (that agent, the text without its name).
+        Also '<mode> agent, …'. Only when agent call-outs are on."""
+        if not self.edwin.settings.agent_callout or not text:
+            return None, text
+        pats = []
+        for m in self.all():
+            words = [m["agent"]] if m.get("agent") else []
+            words.append(m["name"] + " agent")
+            for w in words:
+                pats.append((m, w))
+        for m, w in sorted(pats, key=lambda x: -len(x[1])):
+            rx = re.compile(r"^\W*(?:hey|okay|ok|hi|yo)?[\s,]*" + re.escape(w) + r"\b[\s,.!?:-]*", re.I)
+            hit = rx.match(text)
+            if not hit:
+                rx = re.compile(r"[\s,]+" + re.escape(w) + r"[\s.!?]*$", re.I)
+                hit = rx.search(text)
+            if hit:
+                rest = (text[:hit.start()] + " " + text[hit.end():]).strip(" ,.!?") if hit.start() else text[hit.end():]
+                return m, rest.strip()
+        return None, text
 
     def current(self, person: "Person | None", session_id: str = "") -> dict | None:
         """The conversation's own mode if it pinned one, otherwise the person's active mode."""

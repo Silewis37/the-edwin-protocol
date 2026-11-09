@@ -213,6 +213,8 @@ class VoicePipeline:
                 return   # on standby: ignore everything else said in the room (no model call, no cost)
             # typing to him, or push-to-talk, is deliberate: wake quietly and handle the request
             await self.wake_from_standby(client, quiet=True)
+        if source == "voice":
+            text = self.callout(text, person, voice=True)
         follow = time.time() < getattr(client, "follow_up_until", 0)
         # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
         bare = wake_match(text, e.wake_names())[1] if source == "voice" else text
@@ -290,9 +292,26 @@ class VoicePipeline:
         if source == "voice" or getattr(client, "speak_typed", False):
             await say(e, client.id, line)
 
+    def callout(self, text: str, person: Person, *, voice: bool) -> str:
+        """"Forge, run the tests" → switch to the Forge agent (if call-outs are on) and pass on the request."""
+        e = self.edwin
+        modes = getattr(e, "modes", None)
+        if modes is None:
+            return text
+        m, rest = modes.callout(text, person)
+        if not m:
+            return text
+        if modes.active_name(person) != m["name"]:
+            modes.set_active(person, m["name"])
+        if voice:      # keep a wake word in front so the usual wake-word handling still sees it was for him
+            return f"{e.name_for(person)}, {rest}".strip(" ,") if rest else e.name_for(person)
+        return rest or f"(You were just called by name as {modes.label(m)}. Greet them in one short sentence.)"
+
     async def run_turn(self, client: "Client", text: str, person: Person, *, source: str = "text",
                        images: list | None = None, deep: bool = False, focus: str | None = None) -> str:
         e = self.edwin
+        if source == "text":
+            text = self.callout(text, person, voice=False)
         if UPDATE_PROTOCOL.match(text.strip()):
             await self.update_protocol(client, person, source)
             return ""

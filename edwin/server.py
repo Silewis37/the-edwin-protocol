@@ -1305,7 +1305,12 @@ async def modes_get(request: Request, person: str = ""):
     authed(request)
     from .access import AREAS
     p = _hud_person(person)
-    return {"modes": edwin.modes.all(), "active": edwin.modes.active_name(p), "person": p.name,
+    M = edwin.modes
+    rec = [{"name": n, "label": M.label(M.get(n) if n else None), "color": (M.get(n) or {}).get("color", "") if n else "",
+            "core": (M.get(n) or {}).get("core", "") if n else "", "reactor": (M.get(n) or {}).get("reactor", "") if n else ""}
+           for n in M.recent(p)]
+    return {"modes": M.all(), "active": M.active_name(p), "person": p.name, "recent": rec,
+            "assistant": edwin.settings.assistant_name, "callout": edwin.settings.agent_callout,
             "areas": [{"id": k, "label": v["label"]} for k, v in AREAS.items()]}
 
 
@@ -1315,8 +1320,12 @@ async def modes_post(request: Request):
     authed(request)
     b = await request.json()
     try:
+        if "callout" in b:
+            edwin.apply_settings({"agent_callout": bool(b["callout"])})
         if "modes" in b:
             return {"ok": True, "modes": edwin.modes.save_all(b["modes"] or [])}
+        if "active" not in b:
+            return {"ok": True}
         m = edwin.modes.set_active(_hud_person(b.get("person", "")), b.get("active") or "")
         return {"ok": True, "active": m["name"] if m else ""}
     except ValueError as ex:
