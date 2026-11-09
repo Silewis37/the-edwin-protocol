@@ -578,7 +578,7 @@ class LocalAI:
         model = s.local_model
         caps = await self.capabilities(model)
         tool_ok = not caps or "tools" in caps
-        all_specs = [t for t in e.tools.specs_for(person)] + LOCAL_WEB
+        all_specs = e.modes.filter_tools(e.modes.current(person, sid), list(e.tools.specs_for(person))) + LOCAL_WEB
         if sid.startswith("tmp-"):
             all_specs = [t for t in all_specs if t["name"] != "memory_save"]
         static = prompts.build_static_system(s).replace(

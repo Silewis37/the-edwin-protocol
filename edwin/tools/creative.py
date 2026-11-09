@@ -81,22 +81,25 @@ def tools(edwin) -> list[Tool]:
 
     async def persona_set(a, ctx: ToolContext):
         name = (a.get("name") or "").strip()
-        if not name or name.lower() in ("none", "default", "off", "edwin"):
-            edwin.sessions.set_meta(ctx.session_id, persona="")
-            return "Back to normal."
-        pz = next((p for p in edwin.settings.personas or [] if p["name"].lower() == name.lower()), None)
-        if not pz:
-            return ToolResult("Unknown persona. Available: " + ", ".join(p["name"] for p in edwin.settings.personas or []),
-                              is_error=True)
-        edwin.sessions.set_meta(ctx.session_id, persona=pz["name"])
+        edwin.sessions.set_meta(ctx.session_id, persona="")
+        try:
+            m = edwin.modes.set_active(ctx.person, name)
+        except ValueError as ex:
+            return ToolResult(str(ex), is_error=True)
         await ctx.emit({"type": "sessions"})
-        return f"Persona '{pz['name']}' active for this conversation."
+        if not m:
+            return "Back to normal mode."
+        return (f"{m['name']} mode on (it stays on until changed). Its instructions apply from your next reply; "
+                "acknowledge briefly.")
 
     async def persona_create(a, ctx):
         from ..config import update_settings
         ps = [p for p in (edwin.settings.personas or []) if p["name"].lower() != a["name"].lower()]
-        ps.append({"name": a["name"], "instructions": a["instructions"]})
+        old = next((p for p in (edwin.settings.personas or []) if p["name"].lower() == a["name"].lower()), {})
+        ps.append({**old, "name": a["name"], "instructions": a["instructions"],
+                   **({"color": a["color"]} if a.get("color") else {})})
         update_settings({"personas": ps})
+        edwin.hub.broadcast_nowait({"type": "modes"})
         return f"Persona '{a['name']}' saved. Say 'switch to {a['name']}' to use it."
 
     async def project_instructions(a, ctx: ToolContext):
@@ -116,11 +119,13 @@ def tools(edwin) -> list[Tool]:
              "podcast-style audio overview the user can play.",
              schema({"material": {"type": "string"}, "file": {"type": "string"}, "title": {"type": "string"},
                      "focus": {"type": "string"}, "minutes": {"type": "integer"}}), audio_overview, group="core"),
-        Tool("persona_set", "Switch this conversation's persona (e.g. Tutor, Fun mode, Analyst, Editor, Coach, or a "
-             "custom one), or 'none' to return to normal.", schema({"name": {"type": "string"}}), persona_set,
-             min_role="guest", group="core"),
-        Tool("persona_create", "Create or update a custom persona (like a custom GPT/Gem) with its own instructions.",
-             schema({"name": {"type": "string"}, "instructions": {"type": "string"}}, ["name", "instructions"]),
+        Tool("mode_set", "Switch the speaker's MODE / agent (e.g. Coding, Business, Research, Home, Tutor, Analyst, or a "
+             "custom one), or 'normal' to go back. The mode sticks across conversations and recolours the reactor.",
+             schema({"name": {"type": "string"}}), persona_set, min_role="guest", group="core"),
+        Tool("persona_create", "Create or update a custom mode / agent (like a custom GPT or Gem) with its own "
+             "instructions and optional reactor colour (#RRGGBB).",
+             schema({"name": {"type": "string"}, "instructions": {"type": "string"}, "color": {"type": "string"}},
+                    ["name", "instructions"]),
              persona_create, min_role="owner", group="core"),
         Tool("project_instructions", "Give this conversation standing instructions (a 'project'): goals, context, "
              "style. Optionally retitle it.",

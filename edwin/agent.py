@@ -196,9 +196,17 @@ class Agent:
                             "speaker": "Edwin", "source": source}, session_id=sid)
 
         ctx = ToolContext(edwin=e, session_id=sid, person=person, client_id=client_id)
+        mode = e.modes.current(person, sid) if getattr(e, "modes", None) else None
+        mode_model = (mode or {}).get("model", "auto")
+        if mode_model == "deep" and s.anthropic_api_key and not sid.startswith("call-"):
+            deep = True
         route = e.local.route(text, deep=deep, images=(images or []) + ([live["image"]] if live and live.get("image")
                                                                          else []) or None,
                               focus=self._focus_by_sid.get(sid))
+        if mode_model == "local" and e.local.configured():
+            route = "local"
+        elif mode_model in ("deep", "fast") and s.anthropic_api_key and route == "local" and e.local.mode == "smart":
+            route = "claude"
         if route == "local":
             out = await self._local_turn(sid, history, person, ctx, turn_id, on_text, text, internal, source,
                                          allow_escalate=bool(s.anthropic_api_key) and e.local.mode != "local")
@@ -208,6 +216,8 @@ class Agent:
         model = s.deep_model if deep else s.model
         if sid.startswith("call-") and s.phone_owner_fast and not deep:
             model = s.fast_model            # phone calls: quick replies, lower cost
+        if mode_model == "fast" and not deep:
+            model = s.fast_model
         effort = "high" if deep else s.effort
         await e.hub.emit({"type": "model", "turn": turn_id, "name": f"Claude · {model}", "engine": "claude"},
                          session_id=sid)
@@ -221,7 +231,7 @@ class Agent:
                     {"type": "text", "text": prompts.build_static_system(s), "cache_control": {"type": "ephemeral"}},
                     {"type": "text", "text": e.dynamic_context(person, sid)},
                 ]
-                tools = e.tools.specs_for(person)
+                tools = e.modes.filter_tools(mode, e.tools.specs_for(person))
                 if sid.startswith("tmp-"):
                     tools = [t for t in tools if t["name"] not in ("memory_save",)]
                 tools += self.server_tools(self._focus_by_sid.get(sid)) if e.tools.web_allowed(person) else []

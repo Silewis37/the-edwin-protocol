@@ -33,6 +33,11 @@ PANEL_WORDS = {"systems": "panel-systems", "presence": "panel-presence", "contac
                "today": "tile-timeline", "timeline": "tile-timeline", "memory": "tile-memory", "activity": "tile-memory",
                "map": "tile-map", "locations": "tile-map", "automations": "tile-auto"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+WID = re.compile(r"^w-[a-z]+(-\d{1,3})?$")
+
+
+def _panel_ok(p) -> bool:
+    return isinstance(p, str) and (p in PANELS or bool(WID.match(p)))
 
 
 def sanitize(cfg: dict) -> dict:
@@ -53,15 +58,28 @@ def sanitize(cfg: dict) -> dict:
             out[k] = round(min(hi, max(lo, float(cfg[k]))), 2)
         except (KeyError, TypeError, ValueError):
             pass
-    if isinstance(cfg.get("showQuick"), bool):
-        out["showQuick"] = cfg["showQuick"]
+    for k in ("showQuick", "showModes"):
+        if isinstance(cfg.get(k), bool):
+            out[k] = cfg[k]
+    if isinstance(cfg.get("widgets"), list):
+        from .widgets import CATALOG
+        ws, seen = [], set()
+        for w in cfg["widgets"][:24]:
+            if not isinstance(w, dict) or w.get("type") not in CATALOG or not WID.match(str(w.get("id", ""))) \
+                    or w["id"] in seen:
+                continue
+            seen.add(w["id"])
+            args = {str(k)[:20]: str(v)[:300] for k, v in (w.get("args") or {}).items()
+                    if isinstance(v, (str, int, float))} if isinstance(w.get("args"), dict) else {}
+            ws.append({"id": w["id"], "type": w["type"], "args": args})
+        out["widgets"] = ws
     if isinstance(cfg.get("quick"), list):
         out["quick"] = [{"label": str(q["label"])[:30], "say": str(q["say"])[:300]} for q in cfg["quick"][:12]
                         if isinstance(q, dict) and str(q.get("label", "")).strip() and str(q.get("say", "")).strip()]
     if isinstance(cfg.get("hidden"), list):
-        out["hidden"] = [p for p in cfg["hidden"] if p in PANELS]
+        out["hidden"] = [p for p in cfg["hidden"] if _panel_ok(p)]
     if isinstance(cfg.get("order"), dict):
-        out["order"] = {w: [p for p in (cfg["order"].get(w) or []) if p in PANELS][:20] for w in ("rail", "deck")}
+        out["order"] = {w: [p for p in (cfg["order"].get(w) or []) if _panel_ok(p)][:40] for w in ("rail", "deck")}
     return out
 
 
@@ -136,6 +154,30 @@ class HudLooks:
                 hidden.discard(pid)
                 said.append(f"showing {word}")
         cfg["hidden"] = sorted(hidden)
+        if a.get("add_widgets") or a.get("remove_widgets"):
+            from .widgets import CATALOG
+            alias = {v["label"].lower(): k for k, v in CATALOG.items()}
+            alias.update({"stocks": "markets", "stock": "markets", "agenda": "calendar", "inbox": "email",
+                          "mail": "email", "todo": "tasks", "todoist": "tasks", "calls": "phone", "texts": "phone",
+                          "headlines": "news", "ollama": "localai", "local ai": "localai", "quakes": "world"})
+            ws = list(cfg.get("widgets") or [])
+            for w in a.get("add_widgets") or []:
+                t = alias.get(str(w).lower().strip(), str(w).lower().strip())
+                if t not in CATALOG:
+                    raise ValueError(f"Widgets: {', '.join(CATALOG)}.")
+                n, wid = 1, f"w-{t}"
+                while any(x["id"] == wid for x in ws):
+                    n += 1
+                    wid = f"w-{t}-{n}"
+                ws.append({"id": wid, "type": t, "args": {}})
+                said.append(f"added the {CATALOG[t]['label']} widget")
+            for w in a.get("remove_widgets") or []:
+                t = alias.get(str(w).lower().strip(), str(w).lower().strip())
+                before = len(ws)
+                ws = [x for x in ws if x["type"] != t and x["id"] != t]
+                if len(ws) < before:
+                    said.append(f"removed {w}")
+            cfg["widgets"] = ws
         mine = bool(person) and (own or bool(a.get("just_me")))
         self.save(cfg, person if mine else "")
         return (", ".join(said) or "no changes") + (f" (for {person} only)" if mine else " (for everyone)")

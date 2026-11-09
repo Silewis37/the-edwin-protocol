@@ -1,0 +1,129 @@
+// HUD widgets (a tile per integration, chosen in the customizer) and modes / agents (chips under the reactor,
+// each with its own reactor colour, editable right here).
+import { $, $$, h, api, toast, timeAgo } from "./ui.js";
+
+let C = null;
+const timers = new Map();
+let CATALOG = null;
+export async function catalog() {
+  if (!CATALOG) { try { CATALOG = (await api("/api/widgets")).catalog; } catch { CATALOG = []; } }
+  return CATALOG;
+}
+export function initWidgets(ctx) { C = ctx; }
+const openSettings = (tab) => document.dispatchEvent(new CustomEvent("edwin-open-settings", { detail: tab }));
+
+// Make the deck match the list of widgets in the look: add missing tiles, remove old ones.
+export function syncWidgets(list) {
+  const deck = $("#deck");
+  if (!deck) return;
+  const want = new Map((list || []).map((w) => [w.id, w]));
+  for (const el of $$(".tile-widget", deck)) if (!want.has(el.id)) { clearInterval(timers.get(el.id)); timers.delete(el.id); el.remove(); }
+  for (const w of want.values()) {
+    let el = document.getElementById(w.id);
+    const sig = JSON.stringify([w.type, w.args]);
+    if (el && el.dataset.sig === sig) continue;
+    if (!el) { el = h("section", { class: "panel tile tile-widget", id: w.id }); deck.append(el); }
+    el.dataset.sig = sig; el.dataset.type = w.type;
+    loadWidget(el, w);
+    clearInterval(timers.get(w.id));
+    timers.set(w.id, setInterval(() => document.hidden || loadWidget(el, w), 60000));
+  }
+}
+
+async function loadWidget(el, w, fresh = false) {
+  let d;
+  try { d = await api("/api/widgets/data", { method: "POST", body: { type: w.type, args: w.args || {}, fresh } }); }
+  catch (e) { d = { title: w.type, lines: [], error: e.message }; }
+  const label = (CATALOG || []).find((c) => c.type === w.type)?.label || w.type;
+  el.className = `panel tile tile-widget w-${w.type}${d.state ? " st-" + d.state : ""}`;
+  el.innerHTML = "";
+  el.append(h("h2", {}, d.title || label,
+    d.updated ? h("span", { class: "sub" }, timeAgo(d.updated)) : null,
+    h("button", { class: "icon-btn small", title: "Refresh", "aria-label": `Refresh ${label}`, onclick: () => loadWidget(el, w, true) }, "↻")));
+  if (d.big) el.append(h("div", { class: "w-big" }, d.big));
+  if (d.error) {
+    el.append(h("p", { class: "tiny" }, d.error),
+      d.setup ? h("button", { class: "btn small", onclick: () => openSettings("integrations") }, "Set it up") : null);
+  }
+  if (d.lines?.length) el.append(h("ul", { class: "w-lines" }, ...d.lines.map((l) => h("li", { class: l.st ? `st-${l.st}` : "" },
+    h("span", { class: "w-t" }, l.t), l.v ? h("b", { class: "w-v" }, l.v) : null, l.s ? h("span", { class: "w-s" }, l.s) : null))));
+  if (w.type === "security") {
+    el.append(h("div", { class: "row", style: "gap:6px;margin-top:8px" },
+      h("button", { class: `btn small ${d.lockdown ? "primary" : "danger"}`, onclick: async () => {
+        if (d.lockdown && !confirm("Turn the security lockdown off?")) return;
+        await api("/api/security", { method: "POST", body: { lockdown: !d.lockdown } });
+        toast(d.lockdown ? "Lockdown off" : "Lockdown on"); loadWidget(el, w, true); } }, d.lockdown ? "End lockdown" : "Lockdown"),
+      h("button", { class: "btn small", onclick: () => openSettings("security") }, "Security center")));
+  }
+}
+
+// ── modes ─────────────────────────────────────────────────────────
+let MODES = { modes: [], active: "" };
+let onMode = () => {};
+export function setModeListener(fn) { onMode = fn; }
+export const activeMode = () => MODES.modes.find((m) => m.name === MODES.active) || null;
+
+export async function loadModes() {
+  try { MODES = await api(`/api/modes?person=${encodeURIComponent(C?.profile?.() || "")}`); } catch { return; }
+  drawChips();
+  onMode(activeMode());
+}
+function drawChips() {
+  let bar = $("#mode-bar");
+  if (!bar) { bar = h("div", { id: "mode-bar", class: "mode-bar", role: "group", "aria-label": "Mode" }); $("#caption")?.after(bar); }
+  bar.innerHTML = "";
+  const chip = (name, color) => h("button", {
+    type: "button", class: "mode-chip" + ((MODES.active || "") === name ? " on" : ""), style: color ? `--mc:${color}` : "",
+    "aria-pressed": String((MODES.active || "") === name), title: name ? `${name} mode` : "Normal",
+    onclick: () => switchMode(name) }, h("i", {}), name || "Normal");
+  bar.append(chip("", ""), ...MODES.modes.map((m) => chip(m.name, m.color || "")),
+    h("button", { type: "button", class: "mode-chip edit", title: "Create and edit modes", "aria-label": "Edit modes", onclick: () => openModeEditor() }, "✎"));
+}
+export async function switchMode(name) {
+  const r = await api("/api/modes", { method: "POST", body: { active: name, person: C?.profile?.() || "" } });
+  if (!r.ok) return toast("Couldn't switch mode", r.error, "high");
+  MODES.active = r.active; drawChips(); onMode(activeMode());
+  toast(r.active ? `${r.active} mode` : "Normal mode", r.active ? "Edwin's instructions, tools and reactor follow this mode." : "");
+}
+
+export async function openModeEditor() {
+  $(".mode-ed")?.remove();
+  const d = await api(`/api/modes?person=${encodeURIComponent(C?.profile?.() || "")}`);
+  const list = JSON.parse(JSON.stringify(d.modes));
+  const box = h("div", { class: "mode-ed-list" });
+  const draw = () => {
+    box.innerHTML = "";
+    list.forEach((m, i) => {
+      const areas = h("div", { class: "mode-areas" }, ...d.areas.map((a) => h("label", { class: "chk" },
+        h("input", { type: "checkbox", checked: (m.areas || []).includes(a.id), onchange: (e) => {
+          m.areas = e.target.checked ? [...(m.areas || []), a.id] : (m.areas || []).filter((x) => x !== a.id); } }), a.label)));
+      const ins = h("textarea", { rows: 3, "aria-label": "Instructions", oninput: (e) => { m.instructions = e.target.value; } }); ins.value = m.instructions || "";
+      box.append(h("div", { class: "mode-card", style: `--mc:${m.color || "var(--ice)"}` },
+        h("div", { class: "row", style: "gap:8px;flex-wrap:wrap;align-items:end" },
+          h("label", {}, "Name", h("input", { type: "text", value: m.name, oninput: (e) => { m.name = e.target.value; } })),
+          h("label", {}, "Reactor", h("input", { type: "color", value: m.color || "#8FE3FF", oninput: (e) => { m.color = e.target.value; e.target.closest(".mode-card").style.setProperty("--mc", m.color); } })),
+          h("label", {}, "Core", h("input", { type: "color", value: m.core || "#E8FBFF", oninput: (e) => { m.core = e.target.value; } })),
+          h("label", {}, "Style", h("select", { onchange: (e) => { m.reactor = e.target.value; } },
+            ...[["", "Keep my HUD's"], ["rings", "Arc reactor"], ["minimal", "Minimal"], ["orb", "Orb"]].map(([v, l]) => h("option", { value: v, selected: (m.reactor || "") === v }, l)))),
+          h("label", {}, "AI", h("select", { onchange: (e) => { m.model = e.target.value; } },
+            ...[["auto", "Automatic"], ["deep", "Deep thinking (Claude)"], ["fast", "Fast"], ["local", "Local AI"]].map(([v, l]) => h("option", { value: v, selected: (m.model || "auto") === v }, l)))),
+          h("button", { class: "btn small danger", type: "button", onclick: () => { list.splice(i, 1); draw(); } }, "Delete")),
+        h("label", {}, "Instructions (how Edwin behaves in this mode)", ins),
+        h("details", {}, h("summary", { class: "tiny" }, (m.areas || []).length ? `Only these tools: ${m.areas.length} areas` : "Tools: everything (pick areas to focus this mode)"), areas)));
+    });
+  };
+  draw();
+  const ov = h("div", { class: "mode-ed", role: "dialog", "aria-label": "Modes" },
+    h("div", { class: "mode-ed-in" },
+      h("h2", {}, "Modes & agents", h("button", { class: "icon-btn small", style: "margin-left:auto", "aria-label": "Close", onclick: () => ov.remove() }, "×")),
+      h("p", { class: "tiny" }, "Each mode is an agent with its own instructions, reactor colour, AI and tools. Switch with the chips under the reactor or say “switch to coding mode”."),
+      box,
+      h("div", { class: "row", style: "gap:8px;margin-top:10px;flex-wrap:wrap" },
+        h("button", { class: "btn small", type: "button", onclick: () => { list.push({ name: "New mode", color: "#8FE3FF", model: "auto", areas: [], instructions: "" }); draw(); } }, "+ New mode"),
+        h("button", { class: "btn primary", type: "button", onclick: async () => {
+          const r = await api("/api/modes", { method: "POST", body: { modes: list } });
+          if (!r.ok) return toast("Couldn't save", r.error, "high");
+          toast("Modes saved"); ov.remove(); loadModes(); } }, "Save"),
+        h("button", { class: "btn", type: "button", onclick: () => ov.remove() }, "Cancel"))));
+  document.body.append(ov);
+}

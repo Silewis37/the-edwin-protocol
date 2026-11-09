@@ -94,14 +94,19 @@ def tools(edwin) -> list[Tool]:
              "reactor rings | minimal | orb; reactorSize s | m | l | hidden; layout classic | mirror | focus (no "
              "status column); density comfortable | compact; clock auto | 12 | 24; hide/show panels by name (systems, "
              "presence, contacts, power, tracking, coming up, brief, monitor, today, memory, map, automations); "
-             "show_quick; just_me = only this person's HUD; reset = back to the default look.",
+             "show_quick; add_widgets / remove_widgets (HUD tiles for integrations); just_me = only this person's HUD; "
+             "reset = back to the default look.",
              schema({"theme": {"type": "string"}, "accent": {"type": "string"}, "font": {"type": "string"},
                      "zoom": {"type": "number"}, "glow": {"type": "number"}, "background": {"type": "string"},
                      "reactor": {"type": "string"}, "reactorSize": {"type": "string"}, "layout": {"type": "string"},
                      "density": {"type": "string"}, "clock": {"type": "string"},
                      "hide": {"type": "array", "items": {"type": "string"}},
                      "show": {"type": "array", "items": {"type": "string"}}, "show_quick": {"type": "boolean"},
-                     "just_me": {"type": "boolean"}, "reset": {"type": "boolean"}}),
+                     "just_me": {"type": "boolean"}, "reset": {"type": "boolean"},
+                     "add_widgets": {"type": "array", "items": {"type": "string"}, "description":
+                                     "weather, air, stocks, crypto, sports, news, agenda, inbox, todoist, lists, home, "
+                                     "calls, quickbooks, github, tv, earthquakes, local ai, security"},
+                     "remove_widgets": {"type": "array", "items": {"type": "string"}}}),
              hud, min_role="member", group="core"),
         Tool("automation_create", "Create an automation: when something happens, Edwin does something for this "
              "person. " + TRIGGER_HELP + "\naction = what to do in plain English (e.g. 'summarise it in one line'). "

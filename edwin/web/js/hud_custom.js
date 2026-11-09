@@ -3,6 +3,7 @@
 // device. Edwin can change it too ("Edwin, make the HUD red").
 import { $, $$, h, api, toast } from "./ui.js";
 import { setReactorTheme } from "./reactor.js";
+import { initWidgets, syncWidgets, catalog, loadModes, setModeListener, openModeEditor } from "./widgets_ui.js";
 
 export const DEFAULT_QUICK = [
   { label: "Briefing", say: "Read me my morning brief." },
@@ -38,7 +39,14 @@ export const DEFAULTS = {
   theme: "arc", accent: THEMES.arc.accent, core: THEMES.arc.core, font: "saira", zoom: 1, density: "comfortable",
   background: "grid", glow: 1, reactor: "rings", reactorSize: "m", layout: "classic", clock: "auto",
   showQuick: true, quick: DEFAULT_QUICK, hidden: [], order: { rail: [], deck: [] },
+  showModes: true, widgets: [],
 };
+let modeOverride = null;              // the active mode's reactor colours (Coding = green, Business = gold…)
+let CAT = [];
+const wLabel = (w) => { const c = CAT.find((x) => x.type === w.type); return (c?.label || w.type) + (w.args && Object.values(w.args).some(Boolean) ? ` (${Object.values(w.args).filter(Boolean).join(", ").slice(0, 24)})` : ""); };
+export function panelsOf(c) {
+  return { rail: PANELS.rail, deck: [...PANELS.deck, ...(c.widgets || []).map((w) => [w.id, wLabel(w)])] };
+}
 
 let C = null;
 let saved = { ...DEFAULTS };        // what's in effect (from the server or this device)
@@ -55,6 +63,7 @@ export function normalize(c) {
   const o = { ...clone(DEFAULTS), ...(c || {}) };
   o.order = { rail: [], deck: [], ...(o.order || {}) };
   o.hidden = Array.isArray(o.hidden) ? o.hidden : [];
+  o.widgets = Array.isArray(o.widgets) ? o.widgets.filter((w) => w && w.id && w.type) : [];
   o.quick = Array.isArray(o.quick) ? o.quick.filter((q) => q && q.label && q.say).slice(0, 12) : clone(DEFAULT_QUICK);
   o.zoom = Math.min(1.4, Math.max(0.8, +o.zoom || 1));
   o.glow = Math.min(1.5, Math.max(0, +o.glow));
@@ -70,10 +79,12 @@ const loadedFonts = new Set();
 export function apply(cfg) {
   const c = normalize(cfg);
   const root = document.documentElement.style, b = document.body.classList;
-  const a = rgb(c.accent), k = rgb(c.core);
-  root.setProperty("--ice", c.accent);
+  const mo = modeOverride && rgb(modeOverride.color) ? modeOverride : null;
+  const accentHex = mo ? mo.color : c.accent, coreHex = mo && rgb(mo.core) ? mo.core : c.core;
+  const a = rgb(accentHex), k = rgb(coreHex);
+  root.setProperty("--ice", accentHex);
   root.setProperty("--ice-rgb", a.join(", "));
-  root.setProperty("--arc", c.core);
+  root.setProperty("--arc", coreHex);
   root.setProperty("--hud-zoom", String(c.zoom));
   root.setProperty("--glow", String(c.glow));
   const f = FONTS[c.font];
@@ -82,17 +93,19 @@ export function apply(cfg) {
     document.head.append(h("link", { rel: "stylesheet", href: `https://fonts.googleapis.com/css2?family=${f.g}&display=swap` }));
   }
   root.setProperty("--font", f.css);
-  for (const x of ["bg-plain", "bg-glow", "bg-scan", "dense", "glow-off", "no-quick", "reactor-s", "reactor-l", "reactor-hidden", "layout-mirror", "layout-focus"]) b.remove(x);
+  for (const x of ["no-modes", "bg-plain", "bg-glow", "bg-scan", "dense", "glow-off", "no-quick", "reactor-s", "reactor-l", "reactor-hidden", "layout-mirror", "layout-focus"]) b.remove(x);
   if (c.background !== "grid") b.add(`bg-${c.background}`);
   if (c.density === "compact") b.add("dense");
   if (c.glow === 0) b.add("glow-off");
   if (!c.showQuick) b.add("no-quick");
+  if (!c.showModes) b.add("no-modes");
   if (c.reactorSize === "s") b.add("reactor-s");
   if (c.reactorSize === "l") b.add("reactor-l");
   if (c.reactorSize === "hidden") b.add("reactor-hidden");
   if (c.layout !== "classic") b.add(`layout-${c.layout}`);
-  setReactorTheme({ ice: a, arc: k, style: c.reactor, glow: c.glow });
-  for (const [where, list] of Object.entries(PANELS)) {
+  setReactorTheme({ ice: a, arc: k, style: (mo && mo.reactor) || c.reactor, glow: c.glow });
+  syncWidgets(c.widgets);
+  for (const [where, list] of Object.entries(panelsOf(c))) {
     const pos = new Map((c.order[where] || []).map((id, i) => [id, i]));
     list.forEach(([id], i) => {
       const el = document.getElementById(id);
@@ -110,11 +123,17 @@ export function apply(cfg) {
 // ── load / save ───────────────────────────────────────────────────
 export async function initHud(ctx) {
   C = ctx;
+  initWidgets(ctx);
+  setModeListener((m) => { modeOverride = m; apply($(".hudc") ? currentDraft || saved : saved); });
+  catalog().then((c) => { CAT = c; });
+  loadModes();
   const early = LSget("last");                       // paint the last look straight away (no flash of blue)
   if (early) apply(early);
   await reloadHud();
 }
+let currentDraft = null;
 export async function reloadHud() {
+  loadModes();
   let d = {};
   try { d = await api(`/api/hud?person=${encodeURIComponent(C?.profile?.() || "")}`); } catch {}
   lastLoad = d;
@@ -151,7 +170,7 @@ function arrange(draft, done) {
   let dragging = null;
   const syncOrder = (where) => {
     const box = where === "rail" ? $("#pane-rail") : $("#deck");
-    draft.order[where] = [...box.children].filter((el) => PANELS[where].some(([id]) => id === el.id))
+    draft.order[where] = [...box.children].filter((el) => panelsOf(draft)[where].some(([id]) => id === el.id))
       .sort((x, y) => (+x.style.order || 0) - (+y.style.order || 0)).map((el) => el.id);
   };
   const move = (el, where, dir) => {
@@ -163,7 +182,7 @@ function arrange(draft, done) {
   };
   for (const where of ["rail", "deck"]) {
     syncOrder(where);
-    for (const [id, label] of PANELS[where]) {
+    for (const [id, label] of panelsOf(draft)[where]) {
       const el = document.getElementById(id);
       if (!el) continue;
       el.dataset.wasHidden = el.hidden ? "1" : "";
@@ -194,7 +213,7 @@ function arrange(draft, done) {
   const finish = (keep) => {
     document.body.classList.remove("arranging");
     tools.forEach((t) => t.remove());
-    for (const [where, list] of Object.entries(PANELS)) for (const [id] of list) {
+    for (const [where, list] of Object.entries(panelsOf(draft))) for (const [id] of list) {
       const el = document.getElementById(id);
       if (!el) continue;
       el.draggable = false; el.ondragstart = el.ondragover = el.ondragleave = el.ondrop = null;
@@ -215,6 +234,7 @@ function arrange(draft, done) {
 export function openHudEditor(initial) {
   $(".hudc")?.remove();
   const draft = clone(initial || saved);
+  currentDraft = draft;
   const person = C?.profile?.() || "";
   let where = scope;
   const live = () => apply(draft);
@@ -242,7 +262,7 @@ export function openHudEditor(initial) {
   const panelList = h("div", { class: "panel-list" });
   const drawPanels = () => {
     panelList.innerHTML = "";
-    for (const [where_, list] of Object.entries(PANELS)) {
+    for (const [where_, list] of Object.entries(panelsOf(draft))) {
       const ord = new Map((draft.order[where_] || []).map((id, i) => [id, i]));
       const sorted = [...list].sort((a, b) => (ord.get(a[0]) ?? 100 + list.indexOf(a)) - (ord.get(b[0]) ?? 100 + list.indexOf(b)));
       panelList.append(h("div", { class: "tiny" }, where_ === "rail" ? "Status column" : "Centre tiles"));
@@ -274,7 +294,28 @@ export function openHudEditor(initial) {
     h("option", { value: "default", selected: where === "default" }, "Everyone (the default look)"),
     person ? h("option", { value: "person", selected: where === "person" }, `Just ${person} (follows them to any device)`) : null,
     h("option", { value: "device", selected: where === "device" }, "Only this device"));
-  const close = () => { box.remove(); };
+  const close = () => { box.remove(); currentDraft = null; };
+  // widgets
+  const wl = h("div", { class: "panel-list" });
+  const drawWidgets = async () => {
+    CAT = await catalog();
+    wl.innerHTML = "";
+    for (const w of draft.widgets) {
+      const c = CAT.find((x) => x.type === w.type) || { label: w.type, opts: [] };
+      w.args = w.args || {};
+      wl.append(h("div", { class: "w-ed" },
+        h("div", { class: "row", style: "justify-content:space-between" }, h("b", {}, c.label),
+          h("button", { class: "btn small", type: "button", "aria-label": `Remove ${c.label}`, onclick: () => { draft.widgets = draft.widgets.filter((x) => x !== w); live(); drawWidgets(); drawPanels(); } }, "Remove")),
+        ...c.opts.map(([k, lab, ph]) => h("label", {}, lab, h("input", { type: "text", value: w.args[k] || "", placeholder: ph || "", onchange: (e) => { w.args[k] = e.target.value.trim(); live(); drawPanels(); } }))),
+        c.available ? null : h("span", { class: "tiny" }, `Needs ${c.integration_name || "setup"} (Settings → Integrations)`)));
+    }
+    wl.append(h("div", { class: "w-add" }, ...CAT.map((c) => h("button", {
+      type: "button", class: "btn small" + (c.available ? "" : " dim"), title: c.available ? `Add the ${c.label} widget` : `Add it — then set up ${c.integration_name}`,
+      onclick: () => { let n = 1, id = `w-${c.type}`; while (draft.widgets.some((x) => x.id === id)) { n++; id = `w-${c.type}-${n}`; }
+        draft.widgets.push({ id, type: c.type, args: Object.fromEntries((c.opts || []).filter((o) => o[2]).map((o) => [o[0], o[2]])) });
+        live(); drawWidgets(); drawPanels(); } }, "+ " + c.label))));
+  };
+  drawWidgets();
   box.append(
     h("h2", {}, "Customize the HUD", h("button", { class: "icon-btn small", style: "margin-left:auto", "aria-label": "Close without saving", onclick: () => { apply(saved); close(); } }, "×")),
     h("label", {}, "Save for", whereSel),
@@ -294,6 +335,12 @@ export function openHudEditor(initial) {
     h("label", {}, "Columns (computer screens)", seg("layout", [["classic", "Status · centre · chat"], ["mirror", "Mirrored"], ["focus", "No status column"]])),
     h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" }, h("button", { class: "btn small primary", type: "button", onclick: () => { box.hidden = true; arrange(draft, () => { box.hidden = false; drawPanels(); }); } }, "Arrange on the HUD…")),
     panelList,
+    h("h3", {}, "Widgets"),
+    h("p", { class: "tiny", style: "margin:0" }, "Tiles for your integrations. Greyed ones need setting up first. Reorder them under Layout."),
+    wl,
+    h("h3", {}, "Modes"),
+    h("label", { class: "switch", style: "display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: draft.showModes, onchange: (e) => { draft.showModes = e.target.checked; live(); } }), "Show mode chips under the reactor"),
+    h("button", { class: "btn small", type: "button", onclick: () => openModeEditor() }, "Create and edit modes…"),
     h("h3", {}, "Quick buttons"),
     h("label", { class: "switch", style: "display:flex;gap:8px;align-items:center" }, h("input", { type: "checkbox", checked: draft.showQuick, onchange: (e) => { draft.showQuick = e.target.checked; live(); } }), "Show quick buttons under the reactor"),
     qa,

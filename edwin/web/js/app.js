@@ -9,6 +9,7 @@ import { applyBrand } from "./brand.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
 import { initHud, openHudEditor, reloadHud, getHud, DEFAULT_QUICK } from "./hud_custom.js";
+import { loadModes } from "./widgets_ui.js";
 import { initExtras, onEvent as extrasEvent, startLive, stopLive, liveActive, callExtras, callLine } from "./extras_ui.js";
 
 const LS = {
@@ -171,6 +172,7 @@ function onEvent(m) {
     case "usage": renderPower(m); break;
     case "brief": case "automations": extrasEvent(m); break;
     case "hud": reloadHud(); break;
+    case "mode": case "modes": loadModes(); break;
     case "status": if ("lockdown" in m) $("#chip-lockdown").hidden = !m.lockdown; if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
     case "call": renderCall(m); if (m.state === "ended") dashboardNudge(); break;
     case "local_pull":

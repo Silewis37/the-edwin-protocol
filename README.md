@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version%201.15-8fe3ff?style=for-the-badge" alt="version 1.15"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+  <img src="https://img.shields.io/badge/version%201.16-8fe3ff?style=for-the-badge" alt="version 1.16"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
 </p>
 
 <p align="center">
@@ -73,6 +73,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 - Claude for real thinking, with **Deep** and **Research** modes
 - **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
 - Web search with sources, his own browser, Python, files, charts
+- **Modes & agents**: Coding, Business, Research, Home or your own, each with its own instructions, tools, AI and **reactor colour**; switch with a tap or "switch to coding mode"
 - **Live vision**: keep your camera or screen open and just talk about what he sees
 - **Memory you can see**: edit or forget anything, tidied up every night
 - Every reply labelled with the AI that wrote it
@@ -125,6 +126,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 ### 📱 Anywhere
 - Add the HUD to your **iPhone or Android** home screen
 - **Make the HUD yours**: 7 colour themes or any colour, fonts, size, reactor style, layout, drag panels around, your own quick buttons; a different look for each person
+- **Widgets** for every integration: weather, stocks, crypto, sports, headlines, agenda, inbox, Todoist, lists, Home Assistant, calls & texts, QuickBooks, GitHub, TV, local AI, security, or any read-only tool
 - Telegram, Discord bot, push notifications
 - Secure remote access with Tailscale, kept on automatically
 - Desktop app, server or Docker

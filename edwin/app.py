@@ -94,6 +94,11 @@ class Edwin:
         self.routines = Routines(self)
         from .hud import HudLooks
         self.hud = HudLooks(self)
+        from .widgets import Widgets
+        self.widgets = Widgets(self)
+        from .modes import Modes
+        self.modes = Modes(self)
+        self.modes.seed()
         self.presence.on_transition.append(self._home_automations)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
@@ -401,10 +406,10 @@ class Edwin:
                 b["seen"] = True
             self.db.kv_set("inbox", box)
         meta = self.sessions.meta(session_id)
-        if meta.get("persona"):
-            pz = next((p for p in self.settings.personas or [] if p["name"].lower() == meta["persona"].lower()), None)
-            if pz:
-                extra.append(f"# Active persona: {pz['name']}\n{pz['instructions']}")
+        pz = self.modes.current(person, session_id)
+        if pz:
+            extra.append(f"# Active mode: {pz['name']}\n{pz.get('instructions', '')}\n(Say so if asked what mode "
+                         "you're in. 'Switch to normal' or another mode name changes it.)")
         if meta.get("instructions"):
             extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
         if session_id.startswith("tmp-"):

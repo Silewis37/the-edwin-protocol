@@ -60,8 +60,8 @@ def test_everything():
         assert "place#" in tool("schedule_list")
         assert "PROTOCOL 'MORNING'" in tool("protocol_run", name="morning protocol")
         assert "saved" in tool("protocol_save", name="house party", steps=["lights 40%", "play music"])
-        assert "Persona 'Tutor'" in tool("persona_set", name="tutor")
-        assert e.sessions.meta("t")["persona"] == "Tutor"
+        assert "Tutor mode on" in tool("mode_set", name="tutor")
+        assert e.modes.current(e.people.owner(), "t")["name"] == "Tutor"
         assert "Artifact saved" in tool("artifact_create", title="Calc", html="<b>hi</b>")
         assert (e.settings.workspace_path / "artifacts" / "calc.html").exists()
         assert "switched off" in tool("integration_toggle", name="sports", enabled=False)
