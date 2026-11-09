@@ -33,7 +33,7 @@ AREAS: dict[str, dict] = {
                            "wikipedia", "define_word", "geocode", "drive_time", "holidays", "earthquakes",
                            "iss_location", "nasa_apod", "aircraft_overhead", "tv_schedule", "audio_overview",
                            "conversation_clear", "standby", "memory_save", "memory_search", "memory_forget",
-                           "memory_update", "morning_brief"}},
+                           "memory_update", "morning_brief", "hud_customize"}},
     "reminders": {"label": "Reminders & lists", "desc": "Their own reminders, shared lists and to-dos, trackers",
                   "tools": {"reminder_set", "schedule_list", "schedule_cancel", "task_schedule", "list_add", "list_remove",
                             "list_show", "list_clear", "todo_list", "todo_add", "todo_complete", "track_log",

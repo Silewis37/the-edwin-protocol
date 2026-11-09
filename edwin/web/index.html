@@ -42,6 +42,7 @@
       <div class="clock"><span id="clock-time">--:--</span><span id="clock-date"></span></div>
       <button class="icon-btn" id="btn-standby" title="Standby (Edwin stays quiet until you say “wake up”)" aria-label="Standby" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.3a8 8 0 1 0 11.4 0"/></svg></button>
       <button class="icon-btn" id="btn-sessions" title="Conversations" aria-label="Conversations"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4z"/></svg></button>
+      <button class="icon-btn" id="btn-hud" title="Customize the HUD" aria-label="Customize the HUD"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.9 1.2-1.8-.5-1.1.2-2.2 1.4-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/></svg></button>
       <button class="icon-btn" id="btn-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
     </div>
   </header>
@@ -66,16 +67,16 @@
       <input id="contacts-q" class="contacts-q" placeholder="Search contacts" aria-label="Search contacts">
       <ul id="contacts-list" class="contacts-list"></ul>
     </section>
-    <section class="panel">
+    <section class="panel" id="panel-power">
       <h2>Power <span class="sub" id="power-label"></span></h2>
       <div class="power"><div class="power-fill" id="power-fill"></div></div>
       <p class="tiny" id="power-detail">Today's API spend against your daily budget.</p>
     </section>
-    <section class="panel">
+    <section class="panel" id="panel-tracking">
       <h2>Tracking</h2>
       <div id="metrics-mini" class="metrics-mini"><p class="empty">Say “Edwin, track my weight at 182” to start a metric.</p></div>
     </section>
-    <section class="panel">
+    <section class="panel" id="panel-upcoming">
       <h2>Coming up</h2>
       <ul id="jobs-mini" class="jobs-mini"><li class="empty">Nothing scheduled.</li></ul>
     </section>

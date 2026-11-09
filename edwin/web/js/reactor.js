@@ -1,5 +1,14 @@
 // The arc reactor: Edwin's face. Reacts to your voice (listening), thought (gold), and his own speech.
-const ICE = [143, 227, 255], ARC = [232, 251, 255], GOLD = [255, 181, 71], HAZE = [94, 125, 143], RED = [255, 90, 78];
+let ICE = [143, 227, 255], ARC = [232, 251, 255];
+const GOLD = [255, 181, 71], HAZE = [94, 125, 143], RED = [255, 90, 78];
+let STYLE = "rings", GLOW = 1;
+// HUD customizer: accent / core colours ([r,g,b]), style rings | minimal | orb, glow 0..1.5
+export function setReactorTheme({ ice, arc, style, glow } = {}) {
+  if (ice) ICE = ice;
+  if (arc) ARC = arc;
+  if (style) STYLE = style;
+  if (glow != null && Number.isFinite(+glow)) GLOW = +glow;
+}
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 export class Reactor {
@@ -46,13 +55,14 @@ export class Reactor {
 
     // soft glow
     const glow = g.createRadialGradient(cx, cy, R * 0.05, cx, cy, R * 0.75);
-    glow.addColorStop(0, rgba(base, alive ? 0.22 + lv * 0.25 : 0.06));
+    glow.addColorStop(0, rgba(base, Math.min(1, (alive ? 0.22 + lv * 0.25 : 0.06) * GLOW)));
     glow.addColorStop(1, rgba(base, 0));
     g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
 
     g.lineCap = "round";
+    if (STYLE === "orb") return this.drawOrb(g, cx, cy, R, base, lv, t, st, alive);
     // outer tick ring
-    const ticks = 120;
+    const ticks = STYLE === "minimal" ? 0 : 120;
     for (let i = 0; i < ticks; i++) {
       const a = (i / ticks) * Math.PI * 2 + t * 0.05;
       const major = i % 10 === 0;
@@ -63,7 +73,7 @@ export class Reactor {
     }
 
     // segmented rotating arcs
-    const arcs = [
+    const arcs = STYLE === "minimal" ? [{ r: 0.8, segs: 1, w: 1.5, speed: 0.1, len: 0.96, a: 0.4 }] : [
       { r: 0.8, segs: 3, w: 3, speed: 0.25, len: 0.55, a: 0.55 },
       { r: 0.72, segs: 8, w: 1.5, speed: -0.4, len: 0.6, a: 0.35 },
       { r: 0.64, segs: 2, w: 6, speed: 0.15, len: 0.25, a: 0.25 },
@@ -124,5 +134,22 @@ export class Reactor {
       k ? g.lineTo(px, py) : g.moveTo(px, py);
     }
     g.closePath(); g.stroke();
+  }
+
+  // "Orb": a soft breathing sphere, no rings
+  drawOrb(g, cx, cy, R, base, lv, t, st, alive) {
+    const pulse = alive ? 1 + lv * 0.35 + Math.sin(t * (st === "thinking" ? 5 : 1.3)) * 0.03 : 1;
+    const r = R * 0.55 * pulse;
+    const halo = g.createRadialGradient(cx, cy, r * 0.6, cx, cy, R);
+    halo.addColorStop(0, rgba(base, Math.min(1, 0.25 * GLOW)));
+    halo.addColorStop(1, rgba(base, 0));
+    g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+    const body = g.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.05, cx, cy, r);
+    body.addColorStop(0, rgba(st === "speaking" ? ARC : ARC, alive ? 0.95 : 0.3));
+    body.addColorStop(0.45, rgba(base, alive ? 0.7 : 0.2));
+    body.addColorStop(1, rgba(base, 0.05));
+    g.fillStyle = body; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = rgba(base, alive ? 0.5 : 0.2); g.lineWidth = 1.2 * this.d;
+    g.beginPath(); g.arc(cx, cy, r * 1.12 + lv * R * 0.08, 0, Math.PI * 2); g.stroke();
   }
 }

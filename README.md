@@ -119,6 +119,7 @@ The installer gets Python for you and sets everything up in a few minutes. Full 
 
 ### 📱 Anywhere
 - Add the HUD to your **iPhone or Android** home screen
+- **Make the HUD yours**: 7 colour themes or any colour, fonts, size, reactor style, layout, drag panels around, your own quick buttons; a different look for each person
 - Telegram, Discord bot, push notifications
 - Secure remote access with Tailscale, kept on automatically
 - Desktop app, server or Docker

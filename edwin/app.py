@@ -92,6 +92,8 @@ class Edwin:
         self.memories = Memories(self)
         from .routines import Routines
         self.routines = Routines(self)
+        from .hud import HudLooks
+        self.hud = HudLooks(self)
         self.presence.on_transition.append(self._home_automations)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)

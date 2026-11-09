@@ -1280,6 +1280,30 @@ async def brief_post(request: Request):
     return {"ok": True, "brief": await edwin.routines.build_brief(person)}
 
 
+# ── HUD looks ───────────────────────────────────────────────────────
+@app.get("/api/hud")
+async def hud_get(request: Request, person: str = ""):
+    authed(request)
+    cfg, own = edwin.hud.get(person)
+    return {"config": cfg, "person_config": own, "default": edwin.hud.get("")[0]}
+
+
+@app.post("/api/hud")
+async def hud_post(request: Request):
+    """{scope: default|person, person, config} saves a look; add reset: true to go back to the default."""
+    authed(request)
+    b = await request.json()
+    person = (b.get("person") or "").strip() if b.get("scope") == "person" else ""
+    if b.get("scope") == "person" and not person:
+        return {"ok": False, "error": "Pick who's using this HUD first (the profile menu)."}
+    if b.get("reset"):
+        edwin.hud.reset(person)
+        return {"ok": True}
+    if len(json.dumps(b.get("config") or {})) > 20000:
+        return {"ok": False, "error": "That look is too big."}
+    return {"ok": True, "config": edwin.hud.save(b.get("config") or {}, person)}
+
+
 # ── security center ─────────────────────────────────────────────────
 def _security_report() -> dict:
     from .config import secrets_report

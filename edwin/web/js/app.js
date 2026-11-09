@@ -8,6 +8,7 @@ import { setSpeaker, contactsChanged, showVerify } from "./people_ui.js";
 import { applyBrand } from "./brand.js";
 import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
+import { initHud, openHudEditor, reloadHud, getHud, DEFAULT_QUICK } from "./hud_custom.js";
 import { initExtras, onEvent as extrasEvent, startLive, stopLive, liveActive, callExtras, callLine } from "./extras_ui.js";
 
 const LS = {
@@ -76,6 +77,8 @@ async function boot() {
   connect();
   startDashboard();
   initExtras(ctx);
+  initHud(ctx);
+  $("#btn-hud").onclick = () => openHudEditor();
   resumeIfUpdating();
   loadHistory();
   setMicMode(S.micMode, true);
@@ -167,6 +170,7 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "brief": case "automations": extrasEvent(m); break;
+    case "hud": reloadHud(); break;
     case "status": if ("lockdown" in m) $("#chip-lockdown").hidden = !m.lockdown; if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
     case "call": renderCall(m); if (m.state === "ended") dashboardNudge(); break;
     case "local_pull":
@@ -690,7 +694,8 @@ function startLocationSharing() {
 // ── misc UI ──────────────────────────────────────────────────────
 function tickClock() {
   const d = new Date();
-  $("#clock-time").textContent = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const ck = getHud().clock;
+  $("#clock-time").textContent = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(ck === "12" ? { hour12: true } : ck === "24" ? { hourCycle: "h23" } : {}) });
   $("#clock-date").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 }
 function switchPane(p) {
@@ -760,11 +765,20 @@ function wireUI() {
     h("button", { type: "button", class: "toggle", title: "Show Edwin your camera", onclick: () => grab("camera") }, "Camera"),
     h("button", { type: "button", class: "toggle live-btn", title: "Live vision: Edwin keeps watching your camera while you talk (Shift-click for your screen)", onclick: (e) => liveActive() ? stopLive() : startLive(e.shiftKey ? "screen" : "camera") }, "Live"));
   $("#composer").insertBefore(extra, $("#btn-deep"));
-  const quick = h("div", { class: "row", style: "flex-wrap:wrap;justify-content:center;margin-bottom:10px" },
-    ...[["Briefing", "Run the morning protocol."], ["Weather", "What's the weather looking like?"], ["Situation report", "Engage the situation report protocol."],
-      ["Diagnostics", "Run diagnostics."], ["Headlines", "Give me the top headlines."]].map(([l, q]) =>
-      h("button", { class: "btn small", type: "button", onclick: () => { player.unlock(); send({ type: "chat", text: q }); } }, l)));
+  const quick = h("div", { class: "row", id: "quick-actions", style: "flex-wrap:wrap;justify-content:center;margin-bottom:10px" });
   $("#caption").after(quick);
+  renderQuick(DEFAULT_QUICK);
+}
+
+// Quick-action buttons under the reactor (editable in the HUD customizer)
+export function renderQuick(list) {
+  const box = $("#quick-actions");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const q of list || []) {
+    if (!q?.label || !q?.say) continue;
+    box.append(h("button", { class: "btn small", type: "button", title: q.say, onclick: () => { player.unlock(); send({ type: "chat", text: q.say }); } }, q.label));
+  }
 }
 
 function renderPersonas(meta) {
@@ -781,6 +795,6 @@ function renderPersonas(meta) {
   };
 }
 
-const ctx = { get state() { return S.state; }, profile: () => S.profile || "", refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
+const ctx = { get state() { return S.state; }, profile: () => S.profile || "", renderQuick: (l) => renderQuick(l), reactor, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); reloadHud(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
 
 boot();

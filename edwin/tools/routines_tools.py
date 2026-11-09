@@ -73,7 +73,36 @@ def tools(edwin) -> list[Tool]:
         return ("Security lockdown ON: no web access, no calls or texts to anyone but the owner, no sending email or "
                 "posting." if a.get("enabled", True) else "Security lockdown off.")
 
+    async def hud(a, ctx: ToolContext):
+        if a.get("reset"):
+            mine = ctx.person.role != "owner" or a.get("just_me")
+            edwin.hud.reset(ctx.person.name if mine else "")
+            return "HUD look reset."
+        args = dict(a)
+        if ctx.person.role != "owner":
+            args["just_me"] = True                       # only the owner changes everyone's look
+        try:
+            return "HUD updated: " + edwin.hud.change(ctx.person.name if ctx.person.id is not None else "", args) + \
+                ". (Fine-tune it with the palette button at the top right.)"
+        except ValueError as ex:
+            return ToolResult(str(ex), is_error=True)
+
     return [
+        Tool("hud_customize", "Change how the HUD looks. theme: arc (blue) | hotrod (red) | friday (purple) | emerald "
+             "(green) | amber (gold) | ocean | ghost (white); accent: '#RRGGBB'; font: saira | rajdhani | orbitron | "
+             "exo | oxanium | system; zoom 0.8–1.4 (text size); glow 0–1.5; background grid | glow | scan | plain; "
+             "reactor rings | minimal | orb; reactorSize s | m | l | hidden; layout classic | mirror | focus (no "
+             "status column); density comfortable | compact; clock auto | 12 | 24; hide/show panels by name (systems, "
+             "presence, contacts, power, tracking, coming up, brief, monitor, today, memory, map, automations); "
+             "show_quick; just_me = only this person's HUD; reset = back to the default look.",
+             schema({"theme": {"type": "string"}, "accent": {"type": "string"}, "font": {"type": "string"},
+                     "zoom": {"type": "number"}, "glow": {"type": "number"}, "background": {"type": "string"},
+                     "reactor": {"type": "string"}, "reactorSize": {"type": "string"}, "layout": {"type": "string"},
+                     "density": {"type": "string"}, "clock": {"type": "string"},
+                     "hide": {"type": "array", "items": {"type": "string"}},
+                     "show": {"type": "array", "items": {"type": "string"}}, "show_quick": {"type": "boolean"},
+                     "just_me": {"type": "boolean"}, "reset": {"type": "boolean"}}),
+             hud, min_role="member", group="core"),
         Tool("automation_create", "Create an automation: when something happens, Edwin does something for this "
              "person. " + TRIGGER_HELP + "\naction = what to do in plain English (e.g. 'summarise it in one line'). "
              "deliver = notify (HUD + phone push) | speak | sms (text them the result) | silent.",

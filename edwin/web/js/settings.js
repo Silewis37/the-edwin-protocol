@@ -5,6 +5,7 @@ import { listDevices, INTERFACE_RE } from "./audio.js";
 import { showUpdating } from "./updating.js";
 import { grabFrames, openCamera } from "./people_ui.js";
 import { memoryTab, automationsTab, securityTab } from "./extras_ui.js";
+import { openHudEditor } from "./hud_custom.js";
 
 let C = null;          // app context
 let draft = {};        // pending settings changes
@@ -12,7 +13,7 @@ let tab = "general";
 const UI = {};          // small UI state kept between re-renders (e.g. whose memories are shown)
 
 const TABS = [
-  ["general", "General"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["contacts", "Contacts"], ["passwords", "Passwords"], ["memory", "Memory"], ["presence", "Presence"],
+  ["general", "General"], ["appearance", "HUD look"], ["local", "Local AI"], ["voice", "Voice"], ["people", "People & voices"], ["contacts", "Contacts"], ["passwords", "Passwords"], ["memory", "Memory"], ["presence", "Presence"],
   ["integrations", "Integrations"], ["apis", "API catalogue"], ["computers", "Computers & VPN"],
   ["protocols", "Protocols"], ["personas", "Personas"], ["automations", "Automations & brief"], ["schedule", "Schedule & alerts"], ["safety", "Powers & safety"], ["security", "Security"], ["updates", "Plugins & updates"], ["advanced", "Advanced"],
 ];
@@ -32,7 +33,7 @@ async function render() {
   await C.refresh();
   const H = { head, field, fields, saveBar, render, state: UI };
   const fn = { updates, personas, general, local: localAI, voice, people, contacts: contactsTab, passwords: passwordsTab, presence, integrations, apis, computers, protocols, schedule, safety, advanced,
-    memory: (el, st) => memoryTab(el, st, H), automations: (el, st) => automationsTab(el, st, H), security: (el, st) => securityTab(el, st, H) }[tab];
+    appearance, memory: (el, st) => memoryTab(el, st, H), automations: (el, st) => automationsTab(el, st, H), security: (el, st) => securityTab(el, st, H) }[tab];
   try { await fn(body, C.state); } catch (e) { body.append(h("p", { class: "empty" }, `Couldn't load this section: ${e.message}`)); }
 }
 
@@ -85,6 +86,18 @@ async function save() {
   } catch (e) { toast("Couldn't save", e.message, "high"); }
 }
 function head(title, lead) { return [h("h2", {}, title), lead ? h("p", { class: "lead" }, lead) : null]; }
+
+// ── HUD look ─────────────────────────────────────────────────────
+async function appearance(el, st) {
+  el.append(...head("HUD look", "Colours, font, size, reactor style, layout, which panels show and in what order, and the quick buttons. Save a look for everyone, for one person (it follows them to any device), or just this device. You can also say “Edwin, make the HUD red” or “hide the map”."),
+    h("button", { class: "btn primary", onclick: () => { $("#settings").hidden = true; openHudEditor(); } }, "Open the customizer"));
+  const looks = Object.entries(st.settings.hud_layouts || {});
+  el.append(h("h3", {}, "Saved looks"), looks.length ? h("table", { class: "list-table" },
+    ...looks.map(([who, c]) => h("tr", {}, h("td", {}, who === "default" ? "Everyone (default)" : who),
+      h("td", {}, h("span", { style: `display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:middle;background:${c.accent || "#8FE3FF"}` }), ` ${c.theme || "arc"} · ${c.font || "saira"} · ${Math.round((c.zoom || 1) * 100)}%`),
+      h("td", {}, h("button", { class: "link", onclick: async () => { await api("/api/hud", { method: "POST", body: { scope: who === "default" ? "default" : "person", person: who, reset: true } }); toast("Reset"); render(); } }, "Reset")))))
+    : h("p", { class: "empty" }, "Using Edwin's original look everywhere."));
+}
 
 // ── General ──────────────────────────────────────────────────────
 function general(el, st) {

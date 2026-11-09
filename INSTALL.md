@@ -525,6 +525,17 @@ Each automation runs as the person who made it, with their access rules, and tel
 
 **Live vision.** Press **Live** next to the message box (Shift-click for your screen). A small window shows what Edwin sees; while it's open, every question you ask or type comes with the current picture: "which breaker is tripped?", "what's wrong with this formula?". Frames are never saved to the conversation. *Freeze* holds the picture, *Stop* (or closing the window) ends it.
 
+## 12c. Customize the HUD
+
+Press the **palette button** at the top right (or Settings → **HUD look** → *Open the customizer*). Everything previews live:
+- **Colour:** Arc (blue), Hot rod (red), Friday (purple), Emerald, Amber, Ocean, Ghost (white), or pick any accent and core colour. Glow strength and background (grid, glow, scanlines, plain).
+- **Text:** font (Saira, Rajdhani, Orbitron, Exo 2, Oxanium, system), size (80–140%), comfortable or compact spacing, 12- or 24-hour clock.
+- **Reactor:** arc reactor, minimal or orb; small, medium, large or hidden.
+- **Layout:** status · centre · chat, mirrored, or no status column. Tick panels on or off and reorder them, or press **Arrange on the HUD…** to drag them where you want.
+- **Quick buttons:** change the buttons under the reactor (label + what it asks Edwin), up to 12.
+
+**Save for:** everyone (the default look), just the person using this HUD (their look follows them to any device), or only this device. *Copy or paste a whole look* lets you share a look as text. You can also say "Edwin, make the HUD red", "use the orb", "hide the map", "bigger text" or "reset the HUD". Family members' voice changes only affect their own look.
+
 ## 13. Smart home: Home Assistant
 
 If you run Home Assistant: open your profile (bottom-left) → **Security** → **Long-lived access tokens → Create token**. In Edwin: Integrations → Home Assistant → URL (e.g. `http://homeassistant.local:8123`) and token → Save. Then "Edwin, lights to 30 percent", "set the thermostat to 70", "is the garage closed?". Locks, alarms and garage doors always ask first.
