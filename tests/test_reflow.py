@@ -21,3 +21,15 @@ rule = re.search(r"\.center > \*, \.rail > \*, \.zone-side > \*[^{]*\{\s*flex-sh
 assert rule, "columns must keep items at their natural height"
 assert re.search(r"\.caption \{[^}]*max-height", css[css.index("reflow"):]), "caption should cap and scroll"
 print("reflow OK")
+
+# fit to screen: sizes inside the zoomed HUD never use raw vh/vw (they'd be enlarged twice), and 'fit' is a saved look key
+app_rules = css.split("\n")
+raw = [ln for ln in app_rules if re.search(r"(?<![\w.(])\d+(\.\d+)?v[hw]\b", ln)
+       and any(k in ln for k in (".reactor", ".zone-side", ".transcript", ".center"))]
+assert not raw, raw
+assert "--vu: calc(1vh / var(--hud-zoom))" in css
+js = (ROOT / "edwin/web/js/hud_custom.js").read_text()
+assert "export function fitFactor" in js and "fit: true" in js
+from edwin.hud import sanitize  # noqa: E402
+assert sanitize({"fit": False}).get("fit") is False
+print("fit OK")

@@ -58,7 +58,7 @@ def sanitize(cfg: dict) -> dict:
             out[k] = round(min(hi, max(lo, float(cfg[k]))), 2)
         except (KeyError, TypeError, ValueError):
             pass
-    for k in ("showQuick", "showModes", "showAgents"):
+    for k in ("showQuick", "showModes", "showAgents", "fit"):
         if isinstance(cfg.get(k), bool):
             out[k] = cfg[k]
     if isinstance(cfg.get("widgets"), list):

@@ -43,8 +43,8 @@ async function loadWidget(el, w, fresh = false) {
     h("button", { class: "icon-btn small", title: "Refresh", "aria-label": `Refresh ${label}`, onclick: () => loadWidget(el, w, true) }, "↻")));
   if (d.big) el.append(h("div", { class: "w-big" }, d.big));
   if (d.error) {
-    el.append(h("p", { class: "tiny" }, d.error),
-      d.setup ? h("button", { class: "btn small", onclick: () => openSettings("integrations") }, "Set it up") : null);
+    el.append(h("p", { class: "tiny" }, d.error));
+    if (d.setup) el.append(h("button", { class: "btn small", onclick: () => openSettings("integrations") }, "Set it up"));
   }
   if (d.lines?.length) el.append(h("ul", { class: "w-lines" }, ...d.lines.map((l) => h("li", { class: l.st ? `st-${l.st}` : "" },
     h("span", { class: "w-t" }, l.t), l.v ? h("b", { class: "w-v" }, l.v) : null, l.s ? h("span", { class: "w-s" }, l.s) : null))));

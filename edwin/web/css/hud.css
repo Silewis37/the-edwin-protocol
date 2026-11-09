@@ -10,7 +10,10 @@
   --ice-rgb: 143, 227, 255;   /* the accent, as r, g, b (HUD customizer changes both) */
   --arc: #E8FBFF;
   --glow: 1;                  /* glow strength (0 = flat) */
-  --hud-zoom: 1;              /* text & panel size */
+  --hud-zoom: 1;              /* text & panel size (fit-to-screen × the Size slider) */
+  /* 1% of the window inside the zoomed HUD: plain vh/vw would be enlarged a second time by the zoom */
+  --vu: calc(1vh / var(--hud-zoom));
+  --vwu: calc(1vw / var(--hud-zoom));
   --text: #CFE9F5;
   --haze: #5E7D8F;
   --read: #A3BECD;          /* secondary text that needs reading (settings help) */
@@ -110,7 +113,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .jobs-mini .when { color: var(--haze); font-variation-settings: "wdth" 85; white-space: nowrap; }
 
 /* ── the reactor ───────────────────────────────────────────────── */
-.reactor-wrap { position: relative; width: min(46vh, 100%); aspect-ratio: 1; flex-shrink: 0; margin-top: 2vh; }
+.reactor-wrap { position: relative; width: min(calc(46 * var(--vu)), 100%); aspect-ratio: 1; flex-shrink: 0; margin-top: calc(2 * var(--vu)); }
 #reactor { width: 100%; height: 100%; display: block; cursor: pointer; }
 .reactor-state { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; font-size: 13px; letter-spacing: 0.08em;
   color: var(--haze); font-variation-settings: "wdth" 115; pointer-events: none; }
@@ -134,7 +137,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .browser-panel, .transcript-panel { width: 100%; max-width: 760px; margin-bottom: 12px; }
 .transcript-panel h2 .btn:first-of-type { margin-left: auto; }
-.transcript { max-height: 32vh; overflow-y: auto; font-size: 15px; }
+.transcript { max-height: calc(32 * var(--vu)); overflow-y: auto; font-size: 15px; }
 .transcript p { margin: 0 0 6px; }
 .transcript b { color: var(--ice); font-weight: 500; }
 .msg .retry { margin-left: auto; background: none; border: 0; color: var(--haze); cursor: pointer; font-size: 12px; padding: 0; }
@@ -325,7 +328,7 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
   .chips, .clock span#clock-date { display: none; }
   .topbar { gap: 10px; } .brand { flex: 1; }
   .dock, .composer, .pane { min-width: 0; max-width: 100%; }
-  .reactor-wrap { width: min(62vw, 34vh); }
+  .reactor-wrap { width: min(calc(62 * var(--vwu)), calc(34 * var(--vu))); }
   .dock { flex-wrap: wrap; gap: 8px; }
   .mic-modes { order: 3; width: 100%; overflow-x: auto; scrollbar-width: none; }
   .mic-modes button { flex: 1 0 auto; white-space: nowrap; }
@@ -333,7 +336,7 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
   .composer textarea { order: -1; flex-basis: calc(100% - 50px); }
   .composer .row, .composer #focus, #btn-research, #btn-deep { display: none !important; }
   .mic { width: 46px; height: 46px; }
-  .reactor-wrap { margin-top: 1vh; }
+  .reactor-wrap { margin-top: calc(1 * var(--vu)); }
   .settings { padding: 0; }
   .settings-shell { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); border-radius: 0; }
   .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 50px 10px 10px; }
@@ -481,7 +484,7 @@ body.standby .panel { opacity: 0.72; transition: opacity 0.6s ease; }
 .sys.off .sys-detail, .sys.off .sys-name { color: var(--haze); }
 
 /* reactor shares the center with the deck */
-.center .reactor-wrap { width: min(38vh, 100%); margin-top: 0.5vh; }
+.center .reactor-wrap { width: min(calc(38 * var(--vu)), 100%); margin-top: calc(0.5 * var(--vu)); }
 .center .caption { margin-top: 10px !important; min-height: 0; margin-bottom: 8px; }
 .center .caption:empty { margin: 30px 0 8px !important; }
 .deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-flow: row dense; gap: 12px;
@@ -713,8 +716,8 @@ body.dense .panel { padding: 10px 12px; }
 body.dense .tile { min-height: 140px; }
 .hud-off { display: none !important; }
 body.no-quick #quick-actions { display: none; }
-body.reactor-s .center .reactor-wrap { width: min(26vh, 100%); }
-body.reactor-l .center .reactor-wrap { width: min(50vh, 100%); }
+body.reactor-s .center .reactor-wrap { width: min(calc(26 * var(--vu)), 100%); }
+body.reactor-l .center .reactor-wrap { width: min(calc(50 * var(--vu)), 100%); }
 body.reactor-hidden .center .reactor-wrap { display: none; }
 @media (min-width: 901px) {
   body.layout-mirror .app { grid-template-columns: minmax(340px, 420px) minmax(0, 1fr) 250px;
@@ -839,10 +842,10 @@ body.reactor-hidden .agent-side { display: none; }
 .panel.size-xl { min-height: 380px; }
 .rail > .panel.size-m, .zone-side > .panel.size-m { min-height: 0; }
 .panel.size-l .map, .panel.size-xl .map { min-height: 300px; }
-.reactor-row { display: flex; align-items: flex-start; justify-content: center; gap: 18vh; width: 100%; flex-shrink: 0; }
+.reactor-row { display: flex; align-items: flex-start; justify-content: center; gap: calc(18 * var(--vu)); width: 100%; flex-shrink: 0; }
 body.no-agents .reactor-row, body.reactor-hidden .reactor-row { gap: 24px; }
-.zone-side { display: none; flex-direction: column; gap: 12px; width: clamp(220px, 22%, 360px); min-width: 0; padding-top: 2vh;
-  max-height: 60vh; overflow-y: auto; }
+.zone-side { display: none; flex-direction: column; gap: 12px; width: clamp(220px, 22%, 360px); min-width: 0; padding-top: calc(2 * var(--vu));
+  max-height: calc(60 * var(--vu)); overflow-y: auto; }
 .zone-side.has-panels { display: flex; }
 .zone-side > .panel { width: 100%; }
 .zone-side .tile { min-height: 0; }
@@ -851,7 +854,7 @@ body.arranging .zone-side { display: flex; min-height: 200px; border: 1px dashed
 body.arranging .zone-side:empty::before { content: "Drop panels here"; margin: auto; color: var(--haze); font-size: 13px; }
 body.arranging #pane-rail, body.arranging #deck { outline: 1px dashed var(--line); outline-offset: 4px; min-height: 120px; }
 body.arranging .drag-over:not(.panel) { outline: 2px solid var(--ice) !important; }
-@media (max-width: 1180px) { .reactor-row { gap: 12vh; } .zone-side { width: clamp(180px, 24%, 300px); } }
+@media (max-width: 1180px) { .reactor-row { gap: calc(12 * var(--vu)); } .zone-side { width: clamp(180px, 24%, 300px); } }
 @media (max-width: 900px) {
   .reactor-row { flex-direction: column; align-items: center; gap: 12px; }
   .reactor-row .reactor-wrap { order: -1; }
@@ -860,14 +863,14 @@ body.arranging .drag-over:not(.panel) { outline: 2px solid var(--ice) !important
 }
 .zone-side { flex: 1 1 0; width: auto; min-width: 180px; max-width: 380px; }
 .reactor-row .reactor-wrap { flex: none; }
-.reactor-row.with-sides { gap: 8vh; }
-.reactor-row.with-sides .reactor-wrap { width: min(32vh, 40%); }
+.reactor-row.with-sides { gap: calc(8 * var(--vu)); }
+.reactor-row.with-sides .reactor-wrap { width: min(calc(32 * var(--vu)), 40%); }
 .reactor-row.with-sides .agent-side { width: 38%; }
 .reactor-row.with-sides .agent-side.left { left: -27%; }
 .reactor-row.with-sides .agent-side.right { right: -27%; }
 body.no-agents .reactor-row.with-sides { gap: 20px; }
 @media (max-width: 900px) { .zone-side { max-width: none; min-width: 0; flex: none; width: 100%; }
-  .reactor-row.with-sides .reactor-wrap { width: min(62vw, 34vh); } }
+  .reactor-row.with-sides .reactor-wrap { width: min(calc(62 * var(--vwu)), calc(34 * var(--vu))); } }
 .panel-list .pl { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 6px; }
 .panel-list .pl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-list .pl select { padding: 3px 4px; font-size: 12.5px; background: var(--void-2); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--text); }
@@ -882,3 +885,9 @@ body.no-agents .reactor-row.with-sides { gap: 20px; }
 .mode-bar, #quick-actions { max-width: 100%; }
 .deck > .panel { min-width: 0; }
 .zone-side > .panel, .rail > .panel { height: auto; }
+
+.thread-head { flex-wrap: wrap; row-gap: 4px; }
+
+.btn { white-space: nowrap; }
+.tile-widget .row { flex-wrap: wrap; }
+.thread-head h2 { flex: 1 1 100%; }

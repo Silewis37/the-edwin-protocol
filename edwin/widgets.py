@@ -95,6 +95,9 @@ class Widgets:
         if not w:
             return {"error": "Unknown widget."}
         args = {k: v for k, v in (args or {}).items() if isinstance(v, (str, int, float)) and str(v).strip()}
+        for opt in w["opts"]:                    # a tile added without options uses the defaults (Sports → nfl)
+            if len(opt) > 2 and opt[0] not in args and opt[2] and " | " not in opt[2]:
+                args[opt[0]] = opt[2]
         key = wtype + json.dumps(args, sort_keys=True)
         hit = self.cache.get(key)
         if hit and not fresh and time.time() - hit[0] < w["ttl"]:

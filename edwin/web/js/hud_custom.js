@@ -39,8 +39,21 @@ export const DEFAULTS = {
   theme: "arc", accent: THEMES.arc.accent, core: THEMES.arc.core, font: "saira", zoom: 1, density: "comfortable",
   background: "grid", glow: 1, reactor: "rings", reactorSize: "m", layout: "classic", clock: "auto",
   showQuick: true, quick: DEFAULT_QUICK, hidden: [], order: { rail: [], deck: [], left: [], right: [] },
-  showModes: true, showAgents: true, widgets: [], zones: {}, sizes: {},
+  showModes: true, showAgents: true, widgets: [], zones: {}, sizes: {}, fit: true,
 };
+// Fit to the screen: the HUD is designed for about 1600×900 of space; bigger (or less-scaled) monitors get
+// proportionally larger text and panels, smaller ones a little tighter. The Size slider multiplies on top.
+export function fitFactor(w = innerWidth, hgt = innerHeight) {
+  if (w <= 900) return 1;                                     // phones/tablets use their own layout
+  const f = Math.min(w / 1600, hgt / 900);
+  return Math.round(Math.min(1.8, Math.max(0.9, f)) * 50) / 50;
+}
+let fitOn = true, userZoom = 1;
+function setZoom() {
+  document.documentElement.style.setProperty("--hud-zoom", (userZoom * (fitOn ? fitFactor() : 1)).toFixed(3));
+}
+let fitTimer = null;
+addEventListener("resize", () => { clearTimeout(fitTimer); fitTimer = setTimeout(setZoom, 120); });
 // Where panels and widgets can live: the status column, either side of the reactor, or the tiles below it.
 export const ZONES = [["rail", "Status column"], ["left", "Left of the reactor"], ["right", "Right of the reactor"], ["deck", "Below the reactor"]];
 export const SIZES = [["s", "Small"], ["m", "Medium"], ["l", "Large"], ["xl", "Full width"]];
@@ -90,6 +103,7 @@ export function normalize(c) {
   o.widgets = Array.isArray(o.widgets) ? o.widgets.filter((w) => w && w.id && w.type) : [];
   o.quick = Array.isArray(o.quick) ? o.quick.filter((q) => q && q.label && q.say).slice(0, 12) : clone(DEFAULT_QUICK);
   o.zoom = Math.min(1.4, Math.max(0.8, +o.zoom || 1));
+  o.fit = o.fit !== false;
   o.glow = Math.min(1.5, Math.max(0, +o.glow));
   if (!Number.isFinite(o.glow)) o.glow = 1;
   if (!rgb(o.accent)) o.accent = THEMES.arc.accent;
@@ -109,7 +123,8 @@ export function apply(cfg) {
   root.setProperty("--ice", accentHex);
   root.setProperty("--ice-rgb", a.join(", "));
   root.setProperty("--arc", coreHex);
-  root.setProperty("--hud-zoom", String(c.zoom));
+  userZoom = c.zoom; fitOn = c.fit;
+  setZoom();
   root.setProperty("--glow", String(c.glow));
   const f = FONTS[c.font];
   if (f.g && !loadedFonts.has(c.font)) {
@@ -394,7 +409,10 @@ export function openHudEditor(initial) {
     h("label", {}, "Background", seg("background", [["grid", "Grid"], ["glow", "Glow"], ["scan", "Scanlines"], ["plain", "Plain"]])),
     h("h3", {}, "Text"),
     h("label", {}, "Font", font),
-    h("label", {}, h("span", { class: "row", style: "justify-content:space-between" }, "Size", zoomOut), zoom),
+    h("label", { class: "chk", style: "display:flex;gap:8px;align-items:center" },
+      h("input", { type: "checkbox", checked: draft.fit !== false, onchange: (e) => { draft.fit = e.target.checked; live(); } }),
+      h("span", {}, "Fit to this screen automatically ", h("span", { class: "tiny", style: "color:var(--haze)" }, `(this screen: ×${fitFactor().toFixed(2)})`))),
+    h("label", {}, h("span", { class: "row", style: "justify-content:space-between" }, draft.fit !== false ? "Size (on top of fit)" : "Size", zoomOut), zoom),
     h("label", {}, "Density", seg("density", [["comfortable", "Comfortable"], ["compact", "Compact"]])),
     h("label", {}, "Clock", seg("clock", [["auto", "Automatic"], ["12", "12-hour"], ["24", "24-hour"]])),
     h("h3", {}, "Reactor"),
