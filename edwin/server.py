@@ -102,6 +102,79 @@ async def index(request: Request):
     return FileResponse(WEB / "index.html")
 
 
+# ── each agent's own page (installable as its own app) ──────────────
+def _bind_agent_page(sid: str) -> None:
+    """'ag-forge' (or 'ag-forge-sam') is Forge's page: bind it to Forge — never the HUD's active agent."""
+    if not sid.startswith("ag-") or getattr(edwin, "modes", None) is None:
+        return
+    slug = sid[3:]
+    ok, m = edwin.modes.by_slug(slug)
+    if not ok and "-" in slug:
+        ok, m = edwin.modes.by_slug(slug.rsplit("-", 1)[0])
+    if ok and edwin.modes.channel_agent(sid) is None:
+        edwin.modes.set_channel_agent(sid, m)
+
+
+def _agent_or_404(slug: str) -> dict | None:
+    ok, m = edwin.modes.by_slug(slug)
+    if not ok:
+        raise HTTPException(404, "No agent by that name")
+    return m
+
+
+@app.get("/agent/{slug}", response_class=HTMLResponse)
+async def agent_page(slug: str, request: Request):
+    _agent_or_404(slug)
+    tok = request.query_params.get("token")
+    if tok and _token_ok(tok):
+        resp = RedirectResponse(f"/agent/{slug}")
+        resp.set_cookie("edwin_token", tok, httponly=True, samesite="lax", max_age=365 * 86400,
+                        secure=request.url.scheme == "https")
+        return resp
+    return FileResponse(WEB / "agent.html")
+
+
+@app.get("/agent/{slug}/manifest.webmanifest")
+async def agent_manifest(slug: str):
+    m = _agent_or_404(slug)
+    pub = edwin.modes.public(m)
+    color = pub["color"] or "#8FE3FF"
+    return JSONResponse({"name": f"{pub['label']} · {edwin.settings.assistant_name}", "short_name": pub["label"],
+                         "id": f"/agent/{pub['slug']}", "start_url": f"/agent/{pub['slug']}",
+                         "scope": f"/agent/{pub['slug']}", "display": "standalone",
+                         "background_color": "#02060c", "theme_color": color,
+                         "icons": [{"src": f"/api/agents/{pub['slug']}/icon.png", "sizes": "512x512", "type": "image/png"},
+                                   {"src": f"/api/agents/{pub['slug']}/icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+
+
+@app.get("/api/agents/{slug}/icon.{ext}")
+async def agent_icon(slug: str, ext: str):
+    from .agent_avatar import png, svg
+    pub = edwin.modes.public(_agent_or_404(slug))
+    if ext == "svg":
+        return Response(svg(pub["reactor"], pub["color"], pub["core"]), media_type="image/svg+xml",
+                        headers={"Cache-Control": "max-age=300"})
+    data = png(pub["reactor"], pub["color"], pub["core"], 512) if ext == "png" else None
+    if data is None:
+        return RedirectResponse(f"/api/agents/{slug}/icon.svg")
+    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=300"})
+
+
+@app.get("/api/agents")
+async def agents_list(request: Request):
+    authed(request)
+    M = edwin.modes
+    return {"assistant": edwin.settings.assistant_name,
+            "agents": [{**M.public(None), "page": f"/agent/{M.slug(None)}"}] +
+                      [{**M.public(m), "page": f"/agent/{M.slug(m)}"} for m in M.all()]}
+
+
+@app.get("/api/agents/{slug}")
+async def agent_info(slug: str, request: Request):
+    authed(request)
+    return {**edwin.modes.public(_agent_or_404(slug)), "assistant": edwin.settings.assistant_name}
+
+
 @app.get("/manifest.webmanifest")
 async def manifest():
     return JSONResponse({"name": edwin.settings.assistant_name, "short_name": edwin.settings.assistant_name,
@@ -234,7 +307,35 @@ async def test_integration(iid: str, request: Request):
     authed(request)
     if iid == "github" and getattr(edwin, "github", None):
         return await edwin.github.check()
+    if iid == "ntfy":
+        return await _test_ntfy()
     return {"ok": False, "message": "No test for this integration yet."}
+
+
+NTFY_TOPIC = re.compile(r"^[-_A-Za-z0-9]{1,64}$")
+
+
+async def _test_ntfy() -> dict:
+    s = edwin.settings
+    topic = (s.ntfy_topic or "").strip()
+    if not topic:
+        return {"ok": False, "message": "Enter a topic name first."}
+    if not NTFY_TOPIC.match(topic):
+        bad = sorted({c for c in topic if not re.match(r"[-_A-Za-z0-9]", c)})
+        fix = re.sub(r"[^-_A-Za-z0-9]", "", topic.replace(" ", "-"))[:64]
+        return {"ok": False, "message": f"ntfy topic names can only use letters, numbers, - and _ (this one has "
+                                        f"{' '.join(repr(c) for c in bad)}). Try “{fix}” — use the same name in the "
+                                        f"ntfy app."}
+    try:
+        r = await edwin.http.post(f"{(s.ntfy_server or 'https://ntfy.sh').rstrip('/')}/{topic}",
+                                  content=f"Test from {s.assistant_name}: phone alerts work.".encode(),
+                                  headers={"Title": f"{s.assistant_name} test", "Priority": "3"}, timeout=15)
+    except Exception as ex:
+        return {"ok": False, "message": f"Couldn't reach the ntfy server: {ex}"}
+    if r.status_code >= 400:
+        return {"ok": False, "message": f"ntfy said {r.status_code}: {r.text[:200]}"}
+    return {"ok": True, "message": f"Sent a test alert to “{topic}”. If it didn't arrive, check the ntfy app is "
+                                   f"subscribed to exactly that name."}
 
 
 @app.get("/api/guides/{gid}")
@@ -1600,6 +1701,7 @@ async def ws(websocket: WebSocket):
             client.last_active = time.time()  # type: ignore[attr-defined]
             if t == "hello":
                 client.session_id = m.get("session") or "main"
+                _bind_agent_page(client.session_id)
                 client.voice_out = bool(m.get("voice_out", True))
                 client.speak_typed = bool(m.get("speak_typed", False))  # type: ignore[attr-defined]
                 client.profile = m.get("profile") or ""  # type: ignore[attr-defined]
@@ -1646,6 +1748,7 @@ async def ws(websocket: WebSocket):
                 client.vision = None
             elif t == "session":
                 client.session_id = m.get("session") or "main"
+                _bind_agent_page(client.session_id)
             elif t == "ping":
                 await websocket.send_text(json.dumps({"type": "pong"}))
     except WebSocketDisconnect:

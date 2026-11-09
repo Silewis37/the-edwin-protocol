@@ -213,6 +213,8 @@ class Settings:
     discord_users: dict = field(default_factory=dict)      # {"<discord user id>": "<person name in Edwin>"}
     discord_guest_hourly_limit: int = 15      # messages per hour for people not mapped to a person (protects API spend)
     discord_dms: bool = True                  # also answer direct messages
+    discord_agents: bool = True               # agents answer by name ("Forge - …") and post under their own names
+    discord_channel_agents: dict = field(default_factory=dict)  # {"<channel id>": "<agent>"}: answers everything there
     plugin_settings: dict = field(default_factory=dict)  # settings declared by plugins' INTEGRATION fields
     update_source: str = ""                   # git (auto) | URL of a .zip with a newer Edwin
     plugins_allow_create: bool = False        # let Edwin write new plugins himself (owner approves the code)

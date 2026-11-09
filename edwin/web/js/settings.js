@@ -801,6 +801,15 @@ function integCard(i, st) {
   const flds = h("div", { class: "fields" });
   for (const f of i.fields) {
     if (f.type === "categories" || f.type === "apikeys" || f.type.startsWith("apikey:")) continue;
+    if (f.type === "discordagents") {
+      const ta = h("textarea", { class: "field", rows: 3, placeholder: "123456789012345678 = Forge\n234567890123456789 = Ledger", oninput: (e) => {
+        const m = {}; for (const line of e.target.value.split("\n")) { const [id, ...n] = line.split("="); if (id?.trim() && n.join("=").trim()) m[id.trim().replace(/[^0-9]/g, "")] = n.join("=").trim(); }
+        local[f.key] = m; } });
+      ta.value = Object.entries(st.settings[f.key] || {}).map(([k, v]) => `${k} = ${v}`).join("\n");
+      flds.append(h("div", { class: "field", style: "grid-column:1/-1" }, h("label", {}, f.label), ta,
+        h("div", { class: "help" }, "Channel ID = agent name (or Edwin). That agent answers every message in that channel, no trigger needed — e.g. a #coding channel for Forge. Get an ID: Developer Mode on, then right-click the channel → Copy Channel ID. Elsewhere, start a message with an agent's name: “Forge - …”.")));
+      continue;
+    }
     if (f.type === "discordusers") {
       const ta = h("textarea", { class: "field", rows: 3, placeholder: "123456789012345678 = Sam\n234567890123456789 = Alex", oninput: (e) => {
         const m = {}; for (const line of e.target.value.split("\n")) { const [id, ...n] = line.split("="); if (id?.trim() && n.join("=").trim()) m[id.trim()] = n.join("=").trim(); }
@@ -830,11 +839,11 @@ function integCard(i, st) {
   if (flds.children.length) details.append(flds, h("button", { class: "btn small primary", style: "margin-top:10px", onclick: async () => {
     await api(`/api/integrations/${i.id}`, { method: "POST", body: { fields: local } }); toast(`${i.name} saved`); render();
   } }, "Save"));
-  if (i.id === "github") {
+  if (i.id === "github" || i.id === "ntfy") {
     const out = h("p", { class: "tiny", style: "margin-top:8px" });
     details.append(h("button", { class: "btn small", style: "margin-top:8px", onclick: async () => {
       out.textContent = "Checking…";
-      const r = await api(`/api/integrations/github/test`, { method: "POST" });
+      const r = await api(`/api/integrations/${i.id}/test`, { method: "POST" });
       out.textContent = r.message + (r.repos?.length ? ` First few: ${r.repos.slice(0, 6).join(", ")}` : "");
       out.style.color = r.ok ? "var(--ok)" : "var(--alert)"; } }, "Test"), out);
   }

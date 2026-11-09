@@ -153,6 +153,8 @@ export async function openModeEditor() {
             ...[["", "Same as Edwin's"], ...DESIGNS].map(([v, l]) => h("option", { value: v, selected: (m.reactor || "") === v }, l)))),
           h("label", {}, "AI", h("select", { onchange: (e) => { m.model = e.target.value; } },
             ...[["auto", "Automatic"], ["deep", "Deep thinking (Claude)"], ["fast", "Fast"], ["local", "Local AI"]].map(([v, l]) => h("option", { value: v, selected: (m.model || "auto") === v }, l)))),
+          h("a", { class: "btn small", target: "_blank", rel: "noopener", href: `/agent/${(m.agent || m.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
+            title: "This agent's own page — chat with just this agent, and install it as its own app (browser menu → Install / Add to Home Screen). Save first if you renamed it." }, "Own page ↗"),
           h("button", { class: "btn small danger", type: "button", onclick: () => { list.splice(i, 1); draw(); } }, "Delete")),
         h("label", {}, "Instructions (how Edwin behaves in this mode)", ins),
         h("details", {}, h("summary", { class: "tiny" }, (m.areas || []).length ? `Only these tools: ${m.areas.length} areas` : "Tools: everything (pick areas to focus this mode)"), areas)));

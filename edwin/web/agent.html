@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#03080F" id="theme-color">
+<title>Agent</title>
+<link rel="manifest" id="manifest">
+<link rel="icon" id="icon" type="image/svg+xml">
+<link rel="apple-touch-icon" id="touch-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira:wdth,wght@75..125,300..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/hud.css">
+<style>
+  body { background-image: radial-gradient(1100px 650px at 50% 22%, rgba(var(--ice-rgb), 0.12), transparent 70%); }
+  .ap { height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; max-width: 900px; margin: 0 auto;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 10px; }
+  .ap-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .ap-top img { width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0; }
+  .ap-title { min-width: 0; }
+  .ap-title b { display: block; font-size: 19px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--arc);
+    text-shadow: 0 0 calc(10px * var(--glow)) rgba(var(--ice-rgb), .6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ap-title span { font-size: 12.5px; color: var(--haze); }
+  .ap-top .grow { flex: 1; }
+  .ap-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 8px var(--alert); flex-shrink: 0; }
+  .ap-dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .ap-reactor { position: relative; width: min(30vh, 260px, 60vw); aspect-ratio: 1; margin: 0 auto; }
+  .ap-reactor canvas { width: 100%; height: 100%; display: block; }
+  .ap-state { text-align: center; font-size: 12.5px; letter-spacing: 0.12em; color: var(--haze); margin-top: -4px; }
+  .ap-msgs { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 2px 8px; min-height: 0; }
+  .ap-msgs > * { flex-shrink: 0; }
+  .ap-empty { margin: auto; text-align: center; color: var(--haze); max-width: 46ch; font-size: 14px; }
+  .ap-tool { font-size: 12px; color: var(--haze); }
+  .ap-dock { display: flex; gap: 8px; align-items: flex-end; }
+  .ap-dock .composer { flex: 1; flex-wrap: nowrap; min-width: 0; }
+  .ap-dock .composer textarea { min-width: 0; }
+  .ap-top a.btn { text-decoration: none; }
+  .ap-login { margin: auto; text-align: center; max-width: 40ch; }
+  .ap-team { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .ap-team a { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--read); text-decoration: none;
+    border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px 3px 4px; }
+  .ap-team a img { width: 18px; height: 18px; border-radius: 5px; }
+  .ap-team a.on { border-color: var(--ice); color: var(--arc); }
+  @media (max-height: 620px) { .ap-reactor { width: min(20vh, 160px); } }
+</style>
+</head>
+<body>
+<div class="ap" id="ap">
+  <header class="ap-top">
+    <img id="ap-icon" alt="">
+    <div class="ap-title"><b id="ap-name">Agent</b><span id="ap-sub"></span></div>
+    <span class="grow"></span>
+    <span class="ap-dot" id="ap-dot" title="Connection"></span>
+    <a class="btn small" href="/" id="ap-hud" title="Open the full HUD">HUD</a>
+  </header>
+  <div>
+    <div class="ap-reactor"><canvas id="ap-canvas" aria-hidden="true"></canvas></div>
+    <div class="ap-state" id="ap-state">Connecting…</div>
+  </div>
+  <div class="ap-msgs" id="ap-msgs" aria-live="polite"></div>
+  <footer class="ap-dock">
+    <button class="mic" id="ap-mic" type="button" aria-label="Speak" title="Speak (uses your browser's speech recognition)">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <form class="composer" id="ap-form">
+      <textarea id="ap-input" rows="1" placeholder="Message" aria-label="Message"></textarea>
+      <button class="btn primary" type="submit">Send</button>
+    </form>
+  </footer>
+</div>
+<div class="confirm" id="confirm" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="confirm-card">
+    <h3 id="confirm-title"></h3>
+    <pre id="confirm-detail"></pre>
+    <div class="row end"><button class="btn" id="confirm-no">Decline</button><button class="btn primary" id="confirm-yes">Approve</button></div>
+  </div>
+</div>
+<div class="toasts" id="toasts"></div>
+<script type="module" src="/static/js/agent_page.js"></script>
+</body>
+</html>

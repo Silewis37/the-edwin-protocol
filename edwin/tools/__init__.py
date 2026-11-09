@@ -15,7 +15,7 @@ log = logging.getLogger("edwin.tools")
 
 MODULES = [
     "core", "memory", "lists", "creative", "tracker", "scheduler", "files", "code", "browser", "presence_tools",
-    "devices", "apps_tools", "phone_tools", "routines_tools", "github_tools", "access_tools", "contacts_tools", "vault_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
+    "devices", "apps_tools", "phone_tools", "routines_tools", "agents_tools", "github_tools", "access_tools", "contacts_tools", "vault_tools", "google", "quickbooks", "web_apis", "messaging", "homeassistant", "maintenance", "mcp_bridge",
 ]
 
 

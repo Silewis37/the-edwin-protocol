@@ -44,7 +44,7 @@ STYLES = {"coding": ("hex", "#5CF2B0", "#E6FFF4"), "business": ("gauge", "#FFB54
           "tutor": ("pulse", "#9BE15D", "#F0FFE0"), "fun mode": ("star", "#FF7AD9", "#FFE6F7"),
           "analyst": ("radar", "#00E5FF", "#E0FCFF"), "editor": ("minimal", "#F2E6C9", "#FFFFFF"),
           "coach": ("gauge", "#FF8A3D", "#FFE9D9")}
-ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "memory_save", "memory_search", "memory_update",
+ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "ask_agent", "memory_save", "memory_search", "memory_update",
           "memory_forget", "notify", "standby", "conversation_clear", "hud_customize", "morning_brief",
           "background_task", "system_status"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -196,10 +196,61 @@ class Modes:
         return None, text
 
     def current(self, person: "Person | None", session_id: str = "") -> dict | None:
-        """The person's active mode (None = the normal assistant)."""
-        # One active agent per person (chips, side reactors, thread header, voice). Older versions could pin a
-        # persona to a single conversation; that's ignored now so switching always takes effect everywhere.
+        """Who answers in this conversation (None = the normal assistant).
+        Normally the person's one active agent (chips, side reactors, thread header, voice). A Discord channel or an
+        agent's own page can bind a conversation to one agent with set_channel_agent; that only affects that
+        conversation and never changes the HUD. (Older per-conversation 'persona' pins are still ignored.)"""
+        bound = self.channel_agent(session_id)
+        if bound is not None:
+            return self.get(bound)
         return self.get(self.active_name(person))
+
+    # ── conversations bound to one agent (Discord channels, /agent/<name> pages) ──
+    def find(self, word: str) -> tuple[bool, dict | None]:
+        """An agent by its name ('Forge'), its mode ('Coding') or the assistant's own name ('Edwin' → None).
+        Returns (found, mode)."""
+        w = (word or "").strip().lower()
+        if not w:
+            return False, None
+        if w in ("normal", "default", "none", "off", (self.edwin.settings.assistant_name or "edwin").lower()):
+            return True, None
+        for m in self.all():
+            if w in ((m.get("agent") or "").lower(), m["name"].lower(), (m["name"] + " agent").lower()):
+                return True, m
+        return False, None
+
+    def slug(self, m: dict | None) -> str:
+        return re.sub(r"[^a-z0-9]+", "-", self.label(m).lower()).strip("-") or "edwin"
+
+    def by_slug(self, slug: str) -> tuple[bool, dict | None]:
+        slug = (slug or "").lower()
+        if slug == self.slug(None):
+            return True, None
+        for m in self.all():
+            if self.slug(m) == slug or re.sub(r"[^a-z0-9]+", "-", m["name"].lower()).strip("-") == slug:
+                return True, m
+        return False, None
+
+    def channel_agent(self, session_id: str) -> str | None:
+        """The mode name this conversation is bound to ('' = the assistant), or None if it isn't bound."""
+        if not session_id:
+            return None
+        meta = self.edwin.sessions.meta(session_id)
+        if "channel_agent" not in meta:
+            return None
+        name = meta.get("channel_agent") or ""
+        return name if (not name or self.get(name)) else None
+
+    def set_channel_agent(self, session_id: str, m: dict | None) -> None:
+        self.edwin.sessions.ensure(session_id)
+        self.edwin.sessions.set_meta(session_id, channel_agent=m["name"] if m else "")
+
+    def public(self, m: dict | None) -> dict:
+        """What an agent page or a Discord post needs to look like the agent."""
+        st = STYLES.get(m["name"].lower(), ("rings", "", "")) if m else ("rings", "", "")
+        return {"name": m["name"] if m else "", "label": self.label(m), "slug": self.slug(m),
+                "color": (m or {}).get("color") or st[1], "core": (m or {}).get("core") or st[2],
+                "reactor": (m or {}).get("reactor") or st[0]}
 
     def filter_tools(self, mode: dict | None, specs: list[dict]) -> list[dict]:
         if not mode or not mode.get("areas"):

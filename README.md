@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version%201.19-8fe3ff?style=for-the-badge" alt="version 1.19"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+  <img src="https://img.shields.io/badge/version%201.20-8fe3ff?style=for-the-badge" alt="version 1.20"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
 </p>
 
 <p align="center">
@@ -74,6 +74,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 - **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
 - Web search with sources, his own browser, Python, files, charts
 - **Modes & agents**: Coding (Forge), Business (Ledger), Research (Atlas), Home (Hearth) or your own, each with its own name, instructions, tools, AI and **reactor colour**. Your 3 most recent agents stand around the main reactor; tap one, or just call it: *"Forge, run the tests"*
+- **Agents everywhere**: each agent has its **own app page** (`/agent/forge`, install it like its own app), and on **Discord one bot speaks as every agent**, each under its own name and icon (`Forge - …`, or give an agent its own channel). Agents hand work to each other, and none of it changes the agent active on your HUD
 - **Live vision**: keep your camera or screen open and just talk about what he sees
 - **Memory you can see**: edit or forget anything, tidied up every night
 - Every reply labelled with the AI that wrote it

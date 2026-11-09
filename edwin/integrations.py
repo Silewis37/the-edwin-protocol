@@ -146,7 +146,7 @@ CATALOG: list[Integration] = [
                 "Edwin pushes alerts to your iPhone/Android via the free ntfy app. No account needed.",
                 needs=["ntfy_topic"],
                 setup="Install ntfy (App Store / Play Store) → subscribe to a long random topic name → enter it here.",
-                fields=[F("ntfy_topic", "Topic name", "text", "Make it long and random — it's like a password"),
+                fields=[F("ntfy_topic", "Topic name", "text", "Long and random — it's like a password. Letters, numbers, - and _ only (no dots or spaces)."),
                         F("ntfy_server", "Server", "text")]),
     Integration("discord_bot", "Discord bot", "Messaging",
                 "Edwin joins your Discord servers as his own bot. Anyone in an allowed channel starts a message with "
@@ -161,8 +161,11 @@ CATALOG: list[Integration] = [
                         F("discord_channels", "Only listen in these channel IDs", "list", "Empty = every channel he can see"),
                         F("discord_guest_hourly_limit", "Messages per hour for unmapped people", "number"),
                         F("discord_dms", "Answer direct messages", "bool"),
+                        F("discord_agents", "Agents answer by name and post as themselves (Forge -, Ledger ~ …)", "bool"),
+                        F("discord_channel_agents", "Agent channels", "discordagents"),
                         F("discord_users", "Known Discord users", "discordusers")],
-                tools_hint="In Discord: “Edwin - what's the weather?” · “Edwin ~ summarise this thread” · @Edwin"),
+                tools_hint="In Discord: “Edwin - what's the weather?” · “Forge - why is the build red?” · "
+                           "“Ledger ~ invoices due this week” · @Edwin"),
     Integration("discord", "Discord webhook", "Messaging", "Post messages to a Discord channel (webhook).",
                 needs=["discord_webhook_url"], setup="Channel → Edit Channel → Integrations → Webhooks → New → Copy URL.",
                 fields=[F("discord_webhook_url", "Webhook URL", "secret")]),

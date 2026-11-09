@@ -440,6 +440,14 @@ class Edwin:
                    f"{self.settings.assistant_name}'s {pz['name'].lower()} agent)") if pz.get("agent") else ""
             extra.append(f"# Active mode: {pz['name']}{who}\n{pz.get('instructions', '')}\n(Say so if asked what "
                          "mode you're in. 'Switch to normal', another mode or another agent's name changes it.)")
+        if self.modes.channel_agent(session_id) is not None:
+            where = "this Discord channel" if session_id.startswith("dc-") else "this agent's own app page"
+            team = ", ".join(f"{self.modes.label(m)} ({m['name'].lower()})" for m in self.modes.all()
+                             if m is not pz and self.modes.label(m) != self.modes.label(pz))
+            extra.append(f"# This conversation ({where}) is answered by {self.modes.label(pz)}. It's separate from the "
+                         f"HUD's active agent. The team you can hand work to with ask_agent: "
+                         + ", ".join(([f"{self.settings.assistant_name} (general)"] if pz else []) + ([team] if team else []))
+                         + ".")
         if meta.get("instructions"):
             extra.append(f"# Project instructions for this conversation\n{meta['instructions']}")
         if session_id.startswith("tmp-"):

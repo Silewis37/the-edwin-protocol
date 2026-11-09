@@ -82,6 +82,14 @@ def tools(edwin) -> list[Tool]:
     async def persona_set(a, ctx: ToolContext):
         name = (a.get("name") or "").strip()
         edwin.sessions.set_meta(ctx.session_id, persona="")
+        if edwin.modes.channel_agent(ctx.session_id) is not None:
+            # a Discord channel / agent page: switch who answers here only, never the HUD's active agent
+            ok, m = edwin.modes.find(name)
+            if not ok:
+                return ToolResult("Unknown agent. Agents: " + ", ".join(edwin.modes.label(x) for x in edwin.modes.all()),
+                                  is_error=True)
+            edwin.modes.set_channel_agent(ctx.session_id, m)
+            return f"{edwin.modes.label(m)} answers in this conversation from now on (the HUD is unchanged)."
         try:
             m = edwin.modes.set_active(ctx.person, name)
         except ValueError as ex:

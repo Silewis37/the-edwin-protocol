@@ -176,27 +176,74 @@ class DiscordBot:
         q.append(now)
         return True
 
+    # ── which agent a message is for ──
+    def agent_triggers(self) -> list[tuple[str, dict]]:
+        """'forge -', 'forge ~', 'forge,', 'forge:' … for every agent (and its mode name), longest first."""
+        M = getattr(self.edwin, "modes", None)
+        if M is None or not self.edwin.settings.discord_agents:
+            return []
+        out = []
+        for m in M.all():
+            for w in {M.label(m), m["name"] + " agent"}:
+                for sep in (" -", " ~", "-", "~", ",", ":", " —"):
+                    out.append((w.lower() + sep, m))
+        return sorted(out, key=lambda x: -len(x[0]))
+
+    def route(self, content: str, channel_id: str, mentioned: bool, is_dm: bool) -> tuple[bool, dict | None, str | None]:
+        """→ (found, agent mode or None for the assistant, request text or None to ignore)."""
+        s = self.edwin.settings
+        M = getattr(self.edwin, "modes", None)
+        for trig, m in self.agent_triggers():           # "Forge - fix the build"
+            text = match_trigger(content, [trig])
+            if text is not None:
+                return True, m, text
+        bound = None
+        if M is not None and s.discord_agents:
+            name = (s.discord_channel_agents or {}).get(str(channel_id))
+            if name:
+                ok, m = M.find(name)
+                if ok:
+                    bound = (m,)
+        text = match_trigger(content, s.discord_triggers)          # "Edwin - …" is always Edwin
+        if text is not None:
+            return True, None, text
+        if mentioned:
+            return True, (bound[0] if bound else None), content
+        if bound:                                                   # an agent's own channel: everything is for it
+            return True, bound[0], content.strip()
+        if is_dm:
+            return True, None, content.strip()
+        return False, None, None
+
+    def session_for(self, channel_key: str, m: dict | None) -> str:
+        """One conversation per channel per agent (Edwin keeps the original id), bound to that agent so it never
+        follows the HUD's active agent and never changes it."""
+        sid = f"dc-{channel_key}" + (f"-{self.edwin.modes.slug(m)}" if m else "")
+        if getattr(self.edwin, "modes", None) is not None and self.edwin.modes.channel_agent(sid) is None:
+            self.edwin.modes.set_channel_agent(sid, m)
+        return sid
+
     async def handle(self, message) -> None:
         import discord
         client = self.client
-        if client is None or message.author.bot or message.author.id == client.user.id:
+        if client is None or message.author.bot or message.author.id == client.user.id or message.webhook_id:
             return
         s = self.edwin.settings
         is_dm = isinstance(message.channel, discord.DMChannel)
         content = message.content or ""
-        text = None
-        if is_dm:
-            if not s.discord_dms:
-                return
-            text = match_trigger(content, s.discord_triggers) or content.strip()
-        else:
-            if s.discord_channels and str(message.channel.id) not in [str(c) for c in s.discord_channels]:
+        if is_dm and not s.discord_dms:
+            return
+        mentioned = False
+        if not is_dm:
+            bound_here = str(message.channel.id) in {str(k) for k in (s.discord_channel_agents or {})}
+            if s.discord_channels and str(message.channel.id) not in [str(c) for c in s.discord_channels] \
+                    and not bound_here:
                 return
             if client.user in message.mentions:
-                text = re.sub(rf"<@!?{client.user.id}>", "", content).strip(" -~,:")
-            else:
-                text = match_trigger(content, s.discord_triggers)
-        if text is None:
+                mentioned = True
+                content = re.sub(rf"<@!?{client.user.id}>", "", content).strip(" -~,:")
+        found, agent, text = self.route(content, str(message.channel.id), mentioned, is_dm)
+        if not found or text is None:
             return
         person = self._person_for(message.author)
         if person.role == "guest" and not self._rate_ok(str(message.author.id)):
@@ -219,19 +266,75 @@ class DiscordBot:
         where = "a direct message" if is_dm else f"#{getattr(message.channel, 'name', 'channel')} in {message.guild.name}"
         prompt = (f"(Discord message from {message.author.display_name} in {where}. Reply in Discord style: concise, "
                   f"markdown allowed, no '---' spoken/detail split.)\n{text or 'Look at this.'}")
-        sid = f"dc-{message.channel.id}" if not is_dm else f"dc-dm-{message.author.id}"
+        key = f"dm-{message.author.id}" if is_dm else str(message.channel.id)
+        sid = self.session_for(key, agent)
+        self.edwin.sessions.set_meta(sid, discord_channel=str(message.channel.id))
         async with message.channel.typing():
             reply = await self.edwin.agent.respond(sid, prompt, person, images=images or None, source="discord")
         reply = re.sub(r"\n-{3,}\n", "\n\n", reply or "").strip() or "(no reply)"
+        if agent is not None:
+            await self.post_as(message.channel, agent, reply, reply_to=message)
+            return
         prefix = s.discord_reply_prefix or ""
-        chunks = split_message(prefix + reply)
         first = True
-        for ch in chunks:
+        for ch in split_message(prefix + reply):
             if first:
                 await message.reply(ch, mention_author=False)
                 first = False
             else:
                 await message.channel.send(ch)
+
+    # ── posting as an agent ──
+    async def _channel(self, channel_id: str):
+        cid = int(channel_id)
+        return self.client.get_channel(cid) or await self.client.fetch_channel(cid)
+
+    async def _webhook(self, channel, m: dict):
+        """This agent's webhook in a channel (made once, with its avatar), or None if that isn't allowed."""
+        import discord
+        target = channel.parent if isinstance(channel, discord.Thread) else channel
+        if not isinstance(target, discord.TextChannel):
+            return None
+        label = self.edwin.modes.label(m)
+        cache = self.__dict__.setdefault("_hooks", {})
+        key = (target.id, label)
+        if key in cache:
+            return cache[key]
+        try:
+            hooks = await target.webhooks()
+            hook = next((w for w in hooks if w.name == label and w.user and w.user.id == self.client.user.id), None)
+            if hook is None:
+                from .agent_avatar import png
+                pub = self.edwin.modes.public(m)
+                hook = await target.create_webhook(name=label, avatar=png(pub["reactor"], pub["color"], pub["core"]),
+                                                   reason=f"{self.edwin.settings.assistant_name}'s {m['name']} agent")
+        except (discord.Forbidden, discord.HTTPException) as ex:
+            log.info("no webhook for %s in #%s (%s) — posting with a name tag instead", label, target, ex)
+            hook = None
+        cache[key] = hook
+        return hook
+
+    async def post_as(self, channel_id, m: dict | None, text: str, reply_to=None) -> None:
+        """Post text in a channel under the agent's own name and icon (a webhook per agent). Without the 'Manage
+        Webhooks' permission, or in DMs, the bot posts it itself with the agent's name in bold."""
+        import discord
+        channel = channel_id if hasattr(channel_id, "send") else await self._channel(channel_id)   # a channel or its id
+        label = self.edwin.modes.label(m)
+        hook = await self._webhook(channel, m) if m is not None else None
+        if hook is not None:
+            kw = {"thread": channel} if isinstance(channel, discord.Thread) else {}
+            pre = f"-# ↪ {reply_to.author.display_name}\n" if reply_to is not None else ""
+            for i, ch in enumerate(split_message(pre + text)):
+                await hook.send(ch, username=label, allowed_mentions=discord.AllowedMentions.none(), **kw)
+            return
+        tag = f"**{label}** · " if m is not None else ""
+        first = True
+        for ch in split_message(tag + text):
+            if first and reply_to is not None:
+                await reply_to.reply(ch, mention_author=False)
+            else:
+                await channel.send(ch)
+            first = False
 
     async def send(self, channel_id: str, text: str) -> bool:
         if self.client is None:
@@ -244,6 +347,7 @@ class DiscordBot:
     def invite_url(self) -> str:
         if self.client is None or self.client.user is None:
             return ""
-        # View channels, send messages, send in threads, embed links, attach files, read history, add reactions
-        perms = 1024 + 2048 + 274877906944 + 16384 + 32768 + 65536 + 64
+        # View channels, send messages, send in threads, embed links, attach files, read history, add reactions,
+        # manage webhooks (so each agent can post under its own name and icon)
+        perms = 1024 + 2048 + 274877906944 + 16384 + 32768 + 65536 + 64 + 536870912   # + manage webhooks (agents)
         return f"https://discord.com/oauth2/authorize?client_id={self.client.user.id}&scope=bot&permissions={perms}"
