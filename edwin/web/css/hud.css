@@ -871,3 +871,14 @@ body.no-agents .reactor-row.with-sides { gap: 20px; }
 .panel-list .pl { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; gap: 6px; }
 .panel-list .pl span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel-list .pl select { padding: 3px 4px; font-size: 12.5px; background: var(--void-2); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--text); }
+
+/* ── reflow: nothing is ever squeezed on top of its neighbour ──
+   Items in the scrolling columns keep their natural height, so when text, a widget or a panel grows,
+   everything after it moves down and the column scrolls instead of overlapping. */
+.center > *, .rail > *, .zone-side > *, .reactor-row > *, .thread-head, .thread-tabs { flex-shrink: 0; }
+.panel { min-width: 0; overflow-wrap: anywhere; }
+.panel > h2 { flex-wrap: wrap; row-gap: 2px; }
+.caption { overflow-wrap: anywhere; max-height: 7.2em; overflow-y: auto; scrollbar-width: thin; }
+.mode-bar, #quick-actions { max-width: 100%; }
+.deck > .panel { min-width: 0; }
+.zone-side > .panel, .rail > .panel { height: auto; }

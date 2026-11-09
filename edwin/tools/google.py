@@ -57,6 +57,13 @@ def tools(edwin) -> list[Tool]:
     def name(acct: dict) -> str:
         return f"{acct['label']}" + (f" <{acct['email']}>" if acct.get("email") else "")
 
+    def expired(ex: Exception) -> bool:
+        return "expired or was revoked" in str(ex)
+
+    def skipped_note(skipped: list[str]) -> str:
+        return ("\n(Skipped " + ", ".join(skipped) + ": that Google sign-in has expired — reconnect it in Settings → "
+                "Integrations → Google.)") if skipped else ""
+
     def chosen(a: dict) -> list[dict]:
         """The account asked for, or every account (searches and calendar views)."""
         w = (a.get("account") or "").strip()
@@ -91,10 +98,16 @@ def tools(edwin) -> list[Tool]:
         q = a.get("query") or "in:inbox is:unread"
         targets = chosen(a)
         many = len(targets) > 1
-        out = []
+        out, skipped = [], []
         for acct in targets:
             acc = acct["slug"]
-            d = await api("GET", f"{GMAIL}/messages", acc, params={"q": q, "maxResults": min(int(a.get("max", 15)), 50)})
+            try:
+                d = await api("GET", f"{GMAIL}/messages", acc, params={"q": q, "maxResults": min(int(a.get("max", 15)), 50)})
+            except RuntimeError as ex:
+                if not (many and expired(ex)):
+                    raise
+                skipped.append(name(acct))
+                continue
             ids = [m["id"] for m in d.get("messages", [])]
             if many:
                 out.append(f"== {name(acct)} — {len(ids)} match{'es' if len(ids) != 1 else ''} ==")
@@ -104,11 +117,14 @@ def tools(edwin) -> list[Tool]:
                 unread = "UNREAD " if "UNREAD" in m.get("labelIds", []) else ""
                 out.append(f"[{mid}] {unread}{_hdr(m, 'Date')[:22]} | {_hdr(m, 'From')} | {_hdr(m, 'Subject')} — "
                            f"{m.get('snippet', '')[:160]}")
+        if skipped and len(skipped) == len(targets):
+            raise RuntimeError("Every connected Google account's sign-in has expired — reconnect them in Settings → "
+                               "Integrations → Google.")
         if not any(line.startswith("[") for line in out):
-            return "No messages match" + (" in any account." if many else ".")
+            return "No messages match" + (" in any account." if many else ".") + skipped_note(skipped)
         if many:
             out.append("(Pass account='<label>' with the id to read, reply to or change a message.)")
-        return "\n".join(out)
+        return "\n".join(out) + skipped_note(skipped)
 
     async def gmail_read(a, ctx):
         acct, m = await first_ok(a, lambda ac: api("GET", f"{GMAIL}/messages/{a['id']}", ac["slug"], params={"format": "full"}))
@@ -193,14 +209,20 @@ def tools(edwin) -> list[Tool]:
             params["q"] = a["query"]
         targets = chosen(a)
         many = len(targets) > 1
-        items = []
+        items, skipped = [], []
         for acct in targets:
-            d = await api("GET", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events", acct["slug"], params=params)
+            try:
+                d = await api("GET", f"{CAL}/calendars/{a.get('calendar', 'primary')}/events", acct["slug"], params=params)
+            except RuntimeError as ex:
+                if not (many and expired(ex)) or len(skipped) + 1 == len(targets):
+                    raise
+                skipped.append(name(acct))
+                continue
             for ev in d.get("items", []):
                 ev["_acct"] = acct["label"]
                 items.append(ev)
         if not items:
-            return "Nothing on the calendar in that range" + (" (all accounts)." if many else ".")
+            return "Nothing on the calendar in that range" + (" (all accounts)." if many else ".") + skipped_note(skipped)
         items.sort(key=lambda ev: ev["start"].get("dateTime") or ev["start"].get("date"))
         out = []
         for ev in items:
@@ -212,7 +234,7 @@ def tools(edwin) -> list[Tool]:
             out.append((f"({ev['_acct']}) " if many else "") + f"[{ev['id']}] {when}: {ev.get('summary', '(no title)')}"
                        + (f" @ {ev['location']}" if ev.get("location") else "") + (f" · with {who}" if who else "")
                        + (f" · {ev['hangoutLink']}" if ev.get("hangoutLink") else ""))
-        return "\n".join(out)
+        return "\n".join(out) + skipped_note(skipped)
 
     def ev_body(a: dict) -> dict:
         body: dict = {}
@@ -319,9 +341,14 @@ def tools(edwin) -> list[Tool]:
     async def events_between(start: datetime, end: datetime) -> list[dict]:
         out = []
         for acct in accts():
-            d = await api("GET", f"{CAL}/calendars/primary/events", acct["slug"], params={
-                "timeMin": start.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true",
-                "orderBy": "startTime", "maxResults": 100})
+            try:
+                d = await api("GET", f"{CAL}/calendars/primary/events", acct["slug"], params={
+                    "timeMin": start.isoformat(), "timeMax": end.isoformat(), "singleEvents": "true",
+                    "orderBy": "startTime", "maxResults": 100})
+            except RuntimeError as ex:
+                if expired(ex):
+                    continue
+                raise
             for ev in d.get("items", []):
                 st = ev["start"].get("dateTime") or ev["start"].get("date")
                 out.append({"id": ev["id"], "account": acct["label"], "summary": ev.get("summary", "(no title)"),
@@ -333,7 +360,12 @@ def tools(edwin) -> list[Tool]:
     async def messages_matching(q: str, limit: int = 10) -> list[dict]:
         out = []
         for acct in accts():
-            d = await api("GET", f"{GMAIL}/messages", acct["slug"], params={"q": q, "maxResults": limit})
+            try:
+                d = await api("GET", f"{GMAIL}/messages", acct["slug"], params={"q": q, "maxResults": limit})
+            except RuntimeError as ex:
+                if expired(ex):
+                    continue
+                raise
             for m0 in d.get("messages", []):
                 m = await api("GET", f"{GMAIL}/messages/{m0['id']}", acct["slug"],
                               params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]})

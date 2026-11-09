@@ -68,7 +68,47 @@ class STT:
                                            initial_prompt=prompt, condition_on_previous_text=False,
                                            vad_filter=True, vad_parameters={"min_silence_duration_ms": 400})
         text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
-        # Whisper hallucinations on silence/noise
-        if text.lower().strip(" .!") in {"", "you", "thank you", "thanks for watching", "bye"}:
-            return ""
+        return clean_transcript(text)
+
+
+HALLUCINATIONS = {"", "you", "thank you", "thanks for watching", "bye"}
+
+
+def collapse_loops(text: str, keep: int = 2, at_least: int = 4) -> str:
+    """Whisper sometimes gets stuck on noise and repeats a word or phrase dozens of times ("no no no no …").
+    Any run of 1–8 words repeated `at_least` times in a row is cut back to `keep` copies."""
+    words = text.split()
+    if len(words) < at_least:
         return text
+    out: list[str] = []
+    i = 0
+    norm = [w.lower().strip(".,!?;:\"'“”…") for w in words]
+    while i < len(words):
+        best = None
+        for n in range(1, 9):
+            if i + n * at_least > len(words):
+                break
+            unit = norm[i:i + n]
+            k = 1
+            while norm[i + k * n:i + (k + 1) * n] == unit:
+                k += 1
+            if k >= at_least and (best is None or k * n > best[0] * best[1]):
+                best = (k, n)
+        if best:
+            k, n = best
+            out.extend(words[i:i + n * keep])
+            if out:
+                out[-1] = out[-1].rstrip(",") + ("…" if not out[-1].endswith(("…", ".", "!", "?")) else "")
+            i += k * n
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
+def clean_transcript(text: str) -> str:
+    text = collapse_loops((text or "").strip())
+    once = collapse_loops(text, keep=1, at_least=2)             # "thank you thank you…" is still just noise
+    if {text.lower().strip(" .!…"), once.lower().strip(" .!…")} & HALLUCINATIONS:   # Whisper on silence/noise
+        return ""
+    return text

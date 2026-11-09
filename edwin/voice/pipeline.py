@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..tools.base import Person
+from .stt import collapse_loops
 from .tts import SpeechStream, say
 
 if TYPE_CHECKING:
@@ -133,7 +134,7 @@ class VoicePipeline:
             await e.hub.emit({"type": "voice_error", "message": msg}, client_id=client.id)
             e.hub.broadcast_nowait({"type": "settings"})
             return
-        text = (text or "").strip()
+        text = collapse_loops((text or "").strip())
         if mode not in ("ptt", "dictate", "meeting") and self.is_echo(client.id, text):
             log.info("ignored my own voice: %r", text[:80])
             await e.hub.emit({"type": "heard", "text": "", "echo": True}, client_id=client.id)
@@ -203,6 +204,8 @@ class VoicePipeline:
                           source: str = "text") -> None:
         e = self.edwin
         s = e.settings
+        if source == "voice":
+            text = collapse_loops(text)      # browser speech can loop on noise too
         if source == "voice" and mode in ("wake", "open") and self.is_echo(client.id, text):
             return   # browser speech recognition heard Edwin through the speakers
         if e.standby_on:

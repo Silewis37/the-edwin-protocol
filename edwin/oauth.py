@@ -189,6 +189,7 @@ class OAuth:
                 slug, n = f"{_slug(label)}-{n}", n + 1
             acct = {"slug": slug, "label": label, "email": email, "default": not accts}
             accts.append(acct)
+        acct.pop("expired", None)
         self._save_accounts(provider, accts)
         self._store(f"oauth:{provider}:{acct['slug']}", tok, {"email": email})
         return acct
@@ -206,6 +207,8 @@ class OAuth:
         cur["expires_at"] = time.time() + float(tok.get("expires_in", 3600)) - 60
         cur["connected_at"] = cur.get("connected_at") or time.time()
         self.edwin.db.kv_set(key, cur)
+        if tok.get("refresh_token"):        # a fresh sign-in: the "needs reconnecting" note can fire again later
+            self.edwin.db.execute("DELETE FROM kv WHERE k=?", (f"oauth_expired_note:{key}",))
 
     def connected(self, provider: str) -> bool:
         if PROVIDERS.get(provider, {}).get("multi"):
@@ -233,6 +236,39 @@ class OAuth:
             raise RuntimeError(f"{provider.title()} isn't connected. Open Settings → Integrations and press Connect.")
         if cur.get("access_token") and time.time() < cur.get("expires_at", 0):
             return cur["access_token"]
-        tok = await self._token_request(provider, {"grant_type": "refresh_token", "refresh_token": cur["refresh_token"]})
+        try:
+            tok = await self._token_request(provider, {"grant_type": "refresh_token",
+                                                       "refresh_token": cur["refresh_token"]})
+        except RuntimeError as ex:
+            if "invalid_grant" not in str(ex):
+                raise
+            raise RuntimeError(await self._expired(provider, account, key)) from None
         self._store(key, tok, {})  # Intuit rotates refresh tokens — _store keeps the newest
         return tok["access_token"]
+
+    async def _expired(self, provider: str, account: str | None, key: str) -> str:
+        """The saved sign-in was expired or revoked by the provider (Google: 'invalid_grant'). Mark it, tell the
+        owner once, and return a plain explanation instead of the raw token error."""
+        name = provider.title()
+        if PROVIDERS.get(provider, {}).get("multi"):
+            acct = self.resolve(provider, account)
+            name = f"{name} ({acct['label']}{', ' + acct['email'] if acct.get('email') else ''})"
+            accts = self.accounts(provider)
+            for a in accts:
+                if a["slug"] == acct["slug"] and not a.get("expired"):
+                    a["expired"] = time.time()
+                    self._save_accounts(provider, accts)
+                    break
+        msg = (f"{name} sign-in has expired or was revoked, so Edwin can't reach it. Reconnect it in Settings → "
+               f"Integrations → {provider.title()} (press Reconnect).")
+        if provider == "google":
+            msg += (" If this happens about every 7 days, your Google Cloud app is still in Testing: open Google "
+                    "Auth Platform → Audience → Publish app.")
+        flag = f"oauth_expired_note:{key}"
+        if not self.edwin.db.kv_get(flag):
+            self.edwin.db.kv_set(flag, time.time())
+            try:
+                await self.edwin.notify(f"{provider.title()} needs reconnecting", msg, priority="high", push=True)
+            except Exception:
+                pass
+        return msg

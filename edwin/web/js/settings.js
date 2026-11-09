@@ -896,12 +896,13 @@ function googleAccounts(list) {
     const label = h("input", { value: a.label, style: "max-width:180px", "aria-label": "Nickname" });
     box.append(h("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap;gap:8px" },
       label, h("span", { class: "tiny" }, a.email || "email unknown"),
+      a.expired ? h("span", { class: "pill", style: "border-color:var(--alert);color:var(--alert)", title: "Google expired or revoked this sign-in. Press Reconnect." }, "Sign-in expired") : null,
       a.default ? h("span", { class: "pill on" }, "Default") : h("button", { class: "btn small", onclick: async () => {
         await api("/api/oauth/google/accounts", { method: "POST", body: { action: "default", account: a.slug } }); render(); } }, "Make default"),
       h("button", { class: "btn small", onclick: async () => {
         const r = await api("/api/oauth/google/accounts", { method: "POST", body: { action: "rename", account: a.slug, label: label.value.trim() } });
         r.ok ? toast("Renamed", label.value) : toast("Couldn't rename", r.error, "high"); render(); } }, "Save name"),
-      h("a", { class: "btn small", href: `/api/oauth/google/start?account=${encodeURIComponent(a.label)}` }, "Reconnect"),
+      h("a", { class: a.expired ? "btn small primary" : "btn small", href: `/api/oauth/google/start?account=${encodeURIComponent(a.label)}` }, "Reconnect"),
       h("button", { class: "btn small danger", onclick: async () => {
         if (!confirm(`Disconnect ${a.label}${a.email ? ` (${a.email})` : ""}?`)) return;
         await api("/api/oauth/google/disconnect", { method: "POST", body: { account: a.slug } }); render(); } }, "Disconnect")));

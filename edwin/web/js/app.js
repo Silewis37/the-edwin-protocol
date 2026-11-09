@@ -338,7 +338,7 @@ function onBrowserFinal(text) {
   else send({ type: "text_voice", text, mode: S.micMode });
 }
 function onHeard(m) {
-  if (m.text) $("#caption").innerHTML = `<span class="heard">“${esc(m.text)}”</span>`;
+  if (m.text) $("#caption").innerHTML = `<span class="heard">“${esc(m.text.length > 280 ? m.text.slice(0, 280) + "…" : m.text)}”</span>`;
   const chip = $("#chip-speaker");
   if (m.mode && m.mode !== "single-user" && m.mode !== "too-short") {
     chip.textContent = m.role === "guest" ? `Guest voice (${Math.round((m.score || 0) * 100)}%)` : `${m.speaker} · ${Math.round((m.score || 0) * 100)}% match`;
