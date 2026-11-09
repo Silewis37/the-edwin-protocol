@@ -35,7 +35,9 @@ async def main():
     e.apply_settings({"assistant_name": "Jarvis"})
     assert s.assistant_name == "Jarvis" and s.wake_word == "Jarvis", s.wake_word
     from edwin.names import app_name
-    assert app_name(s) == "Jarvis"
+    assert app_name(s) == "The E.D.W.I.N. Protocol"          # the product keeps its own name…
+    e.apply_settings({"app_name": ""})
+    assert app_name(s) == "Jarvis"                           # …unless cleared: then it follows the assistant
     e.apply_settings({"app_name": "Stark OS"})
     assert app_name(s) == "Stark OS" and s.assistant_name == "Jarvis"
     # a customised wake word (extra names) is kept when renaming again

@@ -1,9 +1,11 @@
+<h1 align="center">The E.D.W.I.N. Protocol</h1>
+
 <p align="center">
-  <img src="docs/assets/edwin-banner.png" alt="Edwin — personal AI assistant" width="100%">
+  <img src="docs/assets/edwin-banner.png" alt="The E.D.W.I.N. Protocol — Edwin, your personal AI assistant" width="100%">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version%201.10-8fe3ff?style=for-the-badge" alt="version 1.10"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+  <img src="https://img.shields.io/badge/version%201.15-8fe3ff?style=for-the-badge" alt="version 1.15"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
 </p>
 
 <p align="center">
@@ -27,13 +29,16 @@
 
 ---
 
-## ⚡ Get started
+## ⚡ Download the app
 
-| Windows | Mac | Linux / server |
+| Windows 10 / 11 | Ubuntu · Debian · Mint · Pop!_OS | Any Linux |
 |:---:|:---:|:---:|
-| Double-click **`Install-Edwin.bat`** | Right-click **`Install-Edwin.command`** → Open | `./install.sh` |
+| **[The-EDWIN-Protocol-Setup.exe](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Setup.exe)** | **[the-edwin-protocol_all.deb](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/the-edwin-protocol_all.deb)** | **[The-EDWIN-Protocol-Linux.run](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Linux.run)** |
+| Double-click it and follow the steps | Double-click it (or `sudo apt install ./the-edwin-protocol_all.deb`), then open it from your apps | `chmod +x` it, then run it |
 
-The installer gets Python for you and sets everything up in a few minutes. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
+Every installer gets Python and Edwin's libraries for you (a few minutes, needs internet), adds **The E.D.W.I.N. Protocol** to your Start menu or apps, and opens it. Running a newer installer later updates Edwin and keeps your settings, memories and passwords. All versions: **[Releases](https://github.com/Silewis37/the-edwin-protocol/releases)**.
+
+**From the source code instead:** Windows: double-click **`Install-Edwin.bat`** · Mac: right-click **`Install-Edwin.command`** → Open · Linux / server: `./install.sh`. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
 
 ---
 

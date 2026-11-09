@@ -31,7 +31,7 @@ function fixNode(n) {
 
 export function applyBrand(settings) {
   const name = (settings?.assistant_name || "Edwin").trim() || "Edwin";
-  const app = (settings?.app_name || "").trim() || name;
+  const app = (settings?.app_name ?? "The E.D.W.I.N. Protocol").trim() || name;
   document.title = app;
   const b = document.getElementById("brand-name");
   if (b) b.textContent = app;

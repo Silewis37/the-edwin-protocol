@@ -127,7 +127,7 @@ function general(el, st) {
     h("h3", {}, "Identity"),
     fields(
       field("assistant_name", "Assistant name", "text", { help: "Jarvis, Friday, Orion… He answers to it, uses it, and the whole HUD follows. The wake word changes with it." }),
-      field("app_name", "Software name (optional)", "text", { placeholder: "Same as the assistant", help: "Shown in the window title, tray icon and desktop shortcut." }),
+      field("app_name", "Software name", "text", { placeholder: "Same as the assistant", help: "Shown in the window title, top bar, tray icon and desktop shortcut. Clear it to use the assistant's name." }),
       field("owner_name", "Your name"),
       field("honorific", "How Edwin addresses you", "text", { placeholder: "sir", help: "sir, ma'am, boss, your first name…" }),
       field("personality", "Personality", "select", { options: [["jarvis", "Composed British butler (default)"], ["concise", "Concise"], ["warm", "Warmer"]] }),

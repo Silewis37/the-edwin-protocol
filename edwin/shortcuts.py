@@ -13,6 +13,10 @@ PNG = ROOT / "edwin" / "web" / "edwin.png"
 
 def refresh(create: bool = False) -> str:
     if os.name == "nt":
+        try:
+            rename("Edwin", _name())          # older installs: "Edwin.lnk" → "The E.D.W.I.N. Protocol.lnk"
+        except Exception:
+            pass
         return _windows(create)
     if sys.platform.startswith("linux"):
         return _linux()

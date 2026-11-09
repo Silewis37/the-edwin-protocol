@@ -47,5 +47,8 @@ def app_name(settings) -> str:
     return (getattr(settings, "app_name", "") or settings.assistant_name or "Edwin").strip()
 
 
+PRODUCT = "The E.D.W.I.N. Protocol"   # the software's own name (installers, shortcuts, window title by default)
+
+
 def safe_filename(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip(" .") or "Edwin"

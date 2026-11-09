@@ -1,0 +1,35 @@
+#!/bin/sh
+# The E.D.W.I.N. Protocol — Linux launcher (installed to /usr/bin by the .deb).
+# The program files live read-only in /opt/the-edwin-protocol. The first time you open the app (and after an
+# upgrade), they're copied to ~/.local/share/the-edwin-protocol and set up there in a terminal window; your
+# data stays in that folder between upgrades.
+SRC="${EDWIN_SRC:-/opt/the-edwin-protocol}"
+APP="${XDG_DATA_HOME:-$HOME/.local/share}/the-edwin-protocol"
+ver() { sed -n 's/^__version__ = "\(.*\)"/\1/p' "$1/edwin/__init__.py" 2>/dev/null; }
+
+needs_setup=0
+[ -x "$APP/.venv/bin/python" ] || needs_setup=1
+[ "$(ver "$SRC")" != "$(ver "$APP")" ] && [ -d "$SRC" ] && needs_setup=1
+
+if [ "$needs_setup" = 1 ]; then
+  mkdir -p "$APP"
+  # copy the program (never the user's data or Python environment)
+  (cd "$SRC" && tar cf - --exclude=./data --exclude=./.venv .) | (cd "$APP" && tar xf -)
+  chmod +x "$APP/install.sh" "$APP/scripts/install.sh"
+  CMD="cd '$APP' && EDWIN_PACKAGED=1 ./scripts/install.sh desktop --quiet --launch; echo; echo 'You can close this window.'; sleep 8"
+  if [ -t 1 ]; then exec sh -c "$CMD"; fi
+  for t in x-terminal-emulator gnome-terminal konsole xfce4-terminal kitty alacritty xterm; do
+    if command -v "$t" >/dev/null 2>&1; then
+      case "$t" in
+        gnome-terminal) exec gnome-terminal --title="The E.D.W.I.N. Protocol setup" -- sh -c "$CMD" ;;
+        konsole) exec konsole -e sh -c "$CMD" ;;
+        xfce4-terminal) exec xfce4-terminal -T "The E.D.W.I.N. Protocol setup" -x sh -c "$CMD" ;;
+        *) exec "$t" -e sh -c "$CMD" ;;
+      esac
+    fi
+  done
+  command -v notify-send >/dev/null && notify-send "The E.D.W.I.N. Protocol" "Open a terminal and run: $APP/scripts/install.sh desktop"
+  exit 1
+fi
+
+cd "$APP" && exec "$APP/.venv/bin/python" -m edwin serve --app "$@"

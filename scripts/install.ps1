@@ -1,16 +1,20 @@
-# Edwin installer for Windows 10/11.
+# The E.D.W.I.N. Protocol — installer for Windows 10/11.
 # Double-click Install-Edwin.bat (it runs this script). Safe to re-run: it updates in place.
+# The Setup .exe runs it as:  install.ps1 -Mode desktop -Quiet -NoShortcuts   (no questions; the app does setup)
+param([string]$Mode = "", [switch]$Quiet, [switch]$NoShortcuts)
 $ErrorActionPreference = "Stop"
+$App = "The E.D.W.I.N. Protocol"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
-$Host.UI.RawUI.WindowTitle = "Edwin installer"
+$Host.UI.RawUI.WindowTitle = "$App installer"
 
 function Say($t, $c = "Cyan") { Write-Host $t -ForegroundColor $c }
 function Step($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 
+if (-not $Mode) {
 Say @"
 
-   EDWIN  -  personal assistant installer
+   THE E.D.W.I.N. PROTOCOL  -  installer
    ------------------------------------------------
    1) Desktop   Edwin runs on this PC (voice, HUD, shortcut)
    2) Server    Always-on Edwin on this machine, reached from other devices
@@ -18,6 +22,7 @@ Say @"
 "@
 $choice = Read-Host "Choose 1, 2 or 3 [1]"
 $Mode = switch ($choice) { "2" { "server" } "3" { "node" } default { "desktop" } }
+}
 Say "Installing Edwin ($Mode mode)..." "Green"
 
 # --- Python ----------------------------------------------------------------------------------------
@@ -34,6 +39,7 @@ function Find-Python {
 $Py = Find-Python
 if (-not $Py) {
   Say "Python not found - installing Python 3.12 (this takes a minute)..." "Yellow"
+  $ProgressPreference = "SilentlyContinue"
   if (Get-Command winget -ErrorAction SilentlyContinue) {
     winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
   } else {
@@ -64,8 +70,12 @@ if ($Mode -eq "node") {
 }
 
 # --- configuration ---------------------------------------------------------------------------------
-Step "Configuration"
-& $VPy -m edwin setup --mode $Mode
+if ($Quiet) {
+  Say "Setup continues in the app: add your Claude API key (or Local AI) in Settings when it opens." "Green"
+} else {
+  Step "Configuration"
+  & $VPy -m edwin setup --mode $Mode
+}
 
 # --- shortcuts / autostart ---------------------------------------------------------------------------
 $Pyw = Join-Path $Root ".venv\Scripts\pythonw.exe"
@@ -77,11 +87,17 @@ function Make-Shortcut($path, $arguments, $desc, $admin = $false) {
   if ($admin) { $b = [IO.File]::ReadAllBytes($path); $b[0x15] = $b[0x15] -bor 0x20; [IO.File]::WriteAllBytes($path, $b) }
 }
 
-if ($Mode -eq "desktop") {
+if ($Mode -eq "desktop" -and $Quiet) {
+  # the Setup .exe makes the shortcuts and asks about starting at login itself
+}
+elseif ($Mode -eq "desktop") {
   Step "Creating shortcuts"
   $vpn = Test-Path "$env:USERPROFILE\.edwin\node.json"
-  Make-Shortcut "$([Environment]::GetFolderPath('Desktop'))\Edwin.lnk" "-m edwin tray --open" "Edwin" $vpn
-  Make-Shortcut "$([Environment]::GetFolderPath('StartMenu'))\Programs\Edwin.lnk" "-m edwin tray --open" "Edwin" $vpn
+  if (-not $NoShortcuts) {
+    Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Edwin.lnk", "$([Environment]::GetFolderPath('StartMenu'))\Programs\Edwin.lnk" -ErrorAction SilentlyContinue
+    Make-Shortcut "$([Environment]::GetFolderPath('Desktop'))\$App.lnk" "-m edwin tray --open" $App $vpn
+    Make-Shortcut "$([Environment]::GetFolderPath('StartMenu'))\Programs\$App.lnk" "-m edwin tray --open" $App $vpn
+  }
   # older versions put a startup shortcut here; the tray's "Start at login" replaces it
   Remove-Item "$([Environment]::GetFolderPath('Startup'))\Edwin.lnk" -ErrorAction SilentlyContinue
   if ($vpn) { Say "The Edwin shortcut runs as administrator so WireGuard VPN switching works." "Yellow" }
@@ -112,4 +128,5 @@ else {
 
 Say "`nDone. Run 'edwin doctor' any time to check everything:" "Green"
 Say "  $VPy -m edwin doctor`n"
+if ($Quiet) { exit 0 }
 if ($Mode -eq "desktop" -and ((Read-Host "Launch Edwin now? (Y/n)") -notmatch "^[nN]")) { Start-Process $Pyw -ArgumentList "-m edwin tray --open" -WorkingDirectory $Root }

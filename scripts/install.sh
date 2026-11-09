@@ -9,10 +9,17 @@ ok() { printf "\033[92m%s\033[0m\n" "$*"; }
 warn() { printf "\033[93m%s\033[0m\n" "$*"; }
 step() { printf "\n\033[96m==> %s\033[0m\n" "$*"; }
 
-MODE="${1:-}"
+# ./install.sh [desktop|server|node] [--quiet] [--launch]
+#   --quiet   no questions (the Linux app packages use this; setup continues in the app)
+#   --launch  start the app when done
+MODE=""; QUIET=0; LAUNCH=0
+for arg in "$@"; do
+  case "$arg" in --quiet) QUIET=1 ;; --launch) LAUNCH=1 ;; desktop|server|node) MODE="$arg" ;; esac
+done
+APP_NAME="The E.D.W.I.N. Protocol"
 if [ -z "$MODE" ]; then
   c ""
-  c "   EDWIN  -  personal assistant installer"
+  c "   THE E.D.W.I.N. PROTOCOL  -  installer"
   c "   ------------------------------------------------"
   echo "   1) Desktop   Edwin runs on this computer (voice, HUD, launcher)"
   echo "   2) Server    Always-on Edwin, reached from your other devices"
@@ -69,8 +76,12 @@ else
   else "$VPY" -m playwright install chromium; fi
 fi
 
-step "Configuration"
-"$VPY" -m edwin setup --mode "$MODE"
+if [ "$QUIET" = 1 ]; then
+  ok "Setup continues in the app: add your Claude API key (or Local AI) in Settings when it opens."
+else
+  step "Configuration"
+  "$VPY" -m edwin setup --mode "$MODE"
+fi
 
 # ── launchers / services ────────────────────────────────────────────
 if [ "$MODE" = "desktop" ]; then
@@ -96,10 +107,14 @@ EOF
     fi
   else
     mkdir -p "$HOME/.local/share/applications"
+    if [ "${EDWIN_PACKAGED:-}" = 1 ]; then : # the .deb already added the app to the menu
+    else
     cat > "$HOME/.local/share/applications/edwin.desktop" <<EOF
 [Desktop Entry]
-Name=Edwin
-Comment=Personal assistant
+Name=$APP_NAME
+GenericName=AI assistant
+Comment=Edwin, your personal AI assistant
+StartupWMClass=edwin
 Exec=$VPY -m edwin serve --app
 Path=$ROOT
 Icon=$ROOT/edwin/web/edwin.png
@@ -107,8 +122,9 @@ Terminal=false
 Type=Application
 Categories=Utility;
 EOF
-    ok "Added Edwin to your applications menu."
-    read -rp "Start Edwin automatically at login? (y/N): " a
+    ok "Added $APP_NAME to your applications menu."
+    fi
+    a=n; [ "$QUIET" = 1 ] || read -rp "Start Edwin automatically at login? (y/N): " a
     if [[ "$a" =~ ^[yY] ]]; then
       mkdir -p "$HOME/.config/systemd/user"
       cat > "$HOME/.config/systemd/user/edwin.service" <<EOF
@@ -181,6 +197,6 @@ fi
 
 ok "\nDone. Check everything any time with:  $VPY -m edwin doctor"
 if [ "$MODE" = "desktop" ]; then
-  read -rp "Launch Edwin now? (Y/n): " a
-  [[ "$a" =~ ^[nN] ]] || (nohup "$VPY" -m edwin serve --open >/dev/null 2>&1 &)
+  if [ "$QUIET" = 1 ]; then a=n; [ "$LAUNCH" = 1 ] && a=y; else read -rp "Launch Edwin now? (Y/n): " a; fi
+  [[ "$a" =~ ^[nN] ]] || (nohup "$VPY" -m edwin serve --app >/dev/null 2>&1 &)
 fi

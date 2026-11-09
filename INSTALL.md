@@ -1,4 +1,8 @@
-# Installing Edwin — the complete guide
+# Installing The E.D.W.I.N. Protocol — the complete guide
+
+> **Quickest way:** download the app — **Windows:** [The-EDWIN-Protocol-Setup.exe](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Setup.exe) · **Ubuntu/Debian:** [the-edwin-protocol_all.deb](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/the-edwin-protocol_all.deb) · **any Linux:** [The-EDWIN-Protocol-Linux.run](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Linux.run). Open it and follow the steps; setup (your Claude key or Local AI, your voice) then continues inside the app. The sections below cover installing from the source code and every optional extra.
+>
+> *Windows may show "Windows protected your PC" because the installer isn't code-signed: click **More info → Run anyway**.* The app installs for your user only (no admin needed) into `%LOCALAPPDATA%\Programs\The EDWIN Protocol`; uninstall it from **Settings → Apps** (it asks whether to keep your data). On Linux the program goes to `/opt/the-edwin-protocol` (.deb) and your copy and data to `~/.local/share/the-edwin-protocol`.
 
 This guide assumes you've never installed a programming language before. Follow it top to bottom the first time. Every later section (phones, Google, QuickBooks, VPN, servers) is optional and can be done whenever you like.
 
