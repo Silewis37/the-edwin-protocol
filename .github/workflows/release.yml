@@ -1,8 +1,11 @@
-# Builds the Windows installer, the .deb and the Linux .run on every version tag (v1.15.0 …) and attaches them to a
-# GitHub Release. Run it by hand from the Actions tab too (it then updates the "latest" release of the current version).
+# Builds the Windows installer, the .deb and the Linux .run whenever the version number changes on main (or a v* tag
+# is pushed) and attaches them to the GitHub Release for that version (created if needed). Also runnable by hand
+# from the Actions tab.
 name: Build apps
 on:
   push:
+    branches: [main]
+    paths: ["edwin/__init__.py"]
     tags: ["v*"]
   workflow_dispatch:
 permissions:
@@ -22,6 +25,6 @@ jobs:
         run: |
           V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' edwin/__init__.py)
           TAG="v$V"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "The E.D.W.I.N. Protocol $V" \
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "The E.D.W.I.N. Protocol $V" \
             --notes "Download the app for your computer below. Windows: The-EDWIN-Protocol-Setup.exe · Ubuntu/Debian: the-edwin-protocol_all.deb · any Linux: The-EDWIN-Protocol-Linux.run"
           gh release upload "$TAG" dist/* --clobber
