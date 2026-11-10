@@ -3,8 +3,8 @@ import { $, $$, h, api, toast, copyText, timeAgo } from "./ui.js";
 import { md, esc } from "./md.js";
 import { listDevices, INTERFACE_RE } from "./audio.js";
 import { showUpdating } from "./updating.js";
-import { grabFrames, openCamera } from "./people_ui.js";
-import { memoryTab, automationsTab, securityTab } from "./extras_ui.js";
+import { grabFrames, openCamera, cameraHelp } from "./people_ui.js";
+import { memoryTab, automationsTab, securityTab, liveOn, stopLive } from "./extras_ui.js";
 import { openHudEditor } from "./hud_custom.js";
 
 let C = null;          // app context
@@ -318,8 +318,9 @@ async function passwordsTab(el, st) {
 
   async function faceUnlock(st2) {
     st2.textContent = "Starting camera…";
-    const { video, stop } = await camBox(el);
-    if (!video) { st2.textContent = "Camera unavailable."; return; }
+    const { video, stop, error, busy } = await camBox(el);
+    if (busy) return;
+    if (!video) { st2.textContent = error ? `${error[0]}: ${error[1]}` : "Camera unavailable."; return; }
     st2.textContent = "Hold still…";
     await new Promise((r) => setTimeout(r, 800));
     const frames = await grabFrames(video, 4, 450); stop();
@@ -328,8 +329,9 @@ async function passwordsTab(el, st) {
     if (r.ok) render(); else st2.textContent = `${r.error || "Not recognised."}${r.score != null ? ` (match ${r.score})` : ""}`;
   }
   async function enrollCam(where) {
-    const { video, stop } = await camBox(where, "Look at the camera. Edwin takes 5 pictures; turn your head slightly between them.");
-    if (!video) return toast("Camera unavailable", "Allow camera access for Edwin in the browser.", "high");
+    const { video, stop, error, busy } = await camBox(where, "Look at the camera. Edwin takes 5 pictures; turn your head slightly between them.");
+    if (busy) return;
+    if (!video) return toast(error?.[0] || "Camera unavailable", (error?.[1] || "") + " You can also use “Upload photos” instead.", "high");
     await new Promise((r) => setTimeout(r, 900));
     const imgs = await grabFrames(video, 5, 700); stop();
     enrollSend(imgs);
@@ -343,14 +345,18 @@ async function passwordsTab(el, st) {
     render();
   }
 }
+let camBusy = false;
 async function camBox(where, note = "") {
+  if (camBusy) return { busy: true };                    // a second click while the camera is starting
+  camBusy = true;
+  if (liveOn()) { stopLive(true); await new Promise((r) => setTimeout(r, 400)); }   // Edwin's Live view had the webcam
   let stream;
-  try { stream = await openCamera(); } catch { return {}; }
+  try { stream = await openCamera(); } catch (ex) { camBusy = false; return { error: cameraHelp(ex) }; }
   const video = h("video", { autoplay: true, muted: true, playsinline: true, class: "verify-video" });
   const box = h("div", { class: "verify-cam inline" }, video, h("div", { class: "verify-ring" }), note ? h("p", { class: "tiny" }, note) : null);
   where.append(box);
   video.srcObject = stream; await video.play().catch(() => {});
-  return { video, stop: () => { stream.getTracks().forEach((t) => t.stop()); box.remove(); } };
+  return { video, stop: () => { stream.getTracks().forEach((t) => t.stop()); box.remove(); camBusy = false; } };
 }
 
 // ── Remote access (Tailscale Funnel watcher) ─────────────────────

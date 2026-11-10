@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import __version__
+from . import __version__, netssl
 
 ROOT = Path(__file__).resolve().parent.parent
 KEEP = {"data", ".venv", ".env", ".git", "Edwin.exe"}          # never overwritten or deleted
@@ -124,7 +124,7 @@ def fetch(source: str | None) -> str:
         return f"installed from {source}"
     if source and source.startswith(("http://", "https://")):
         say(f"Downloading {source} …")
-        with urllib.request.urlopen(source, timeout=120) as r:
+        with netssl.urlopen(source, timeout=120) as r:
             _apply_zip(r.read())
         return f"installed from {source}"
     if (ROOT / ".git").exists() and shutil.which("git"):
@@ -325,7 +325,7 @@ def _gh(path: str, raw: bool = False):
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "the-edwin-protocol-updater",
         **({"Authorization": f"Bearer {tok}"} if tok else {})})
     try:
-        with urllib.request.urlopen(req, timeout=120 if raw else 20) as r:
+        with netssl.urlopen(req, timeout=120 if raw else 20) as r:
             data = r.read()
     except urllib.error.HTTPError as ex:
         if ex.code in (401, 403, 404):
@@ -425,7 +425,7 @@ def status(log_path: Path) -> dict:
 
 def start_background(args: list[str], log_path: Path, hub=None) -> None:
     """Run `edwin update …` detached (it outlives Edwin's restart) and tell open HUDs to show the update screen."""
-    from . import __version__
+    from . import __version__, netssl
     with open(log_path, "w") as f:
         f.write("@@STEP backup\n")   # so the screen shows progress at once
         f.flush()

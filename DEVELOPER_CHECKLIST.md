@@ -58,6 +58,7 @@ when the **version number goes up**.
   - [ ] The HUD loads with no blank screen, and the reactor and panels look right at your screen size.
   - [ ] A typed message gets a reply, and a spoken one ("Edwin, …") works.
   - [ ] Standby and wake, Settings opens, switching agents works, and an agent page (`/agent/forge`) loads.
+  - [ ] Saying and typing "Forge, …" opens a new Forge chat (title has Forge's colour), and "Edwin, …" goes back to the chat from before.
   - [ ] Anything you changed works: phone, Discord, Google, widgets, and so on. Test with a separate bot or number
     if you have one.
   - [ ] `data/edwin.log` shows no new errors.

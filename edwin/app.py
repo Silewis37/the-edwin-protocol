@@ -51,7 +51,8 @@ class Edwin:
         self.db = DB(self.settings.data_path / "edwin.db")
         self.db.seal_secrets = bool(self.settings.encrypt_secrets)
         self.hub = Hub()
-        self.http = httpx.AsyncClient(timeout=30, follow_redirects=True,
+        from .netssl import context as _tls
+        self.http = httpx.AsyncClient(timeout=30, follow_redirects=True, verify=_tls(),   # Windows' own cert check
                                       headers={"User-Agent": f"Edwin/{__version__} (personal assistant)"})
         self.sessions = Sessions(self.db)
         self.people = People(self)

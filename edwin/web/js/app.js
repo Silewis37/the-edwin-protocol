@@ -173,6 +173,7 @@ function onEvent(m) {
     case "brief": case "automations": extrasEvent(m); break;
     case "hud": reloadHud(); break;
     case "mode": case "modes": loadModes(); break;
+    case "thread_opened": followThread(m.thread_id, m.ts); break;
     case "status": if ("lockdown" in m) $("#chip-lockdown").hidden = !m.lockdown; if ("standby" in m) setStandby(m.standby); if ("privacy" in m) { $("#chip-privacy").hidden = !m.privacy; if (m.privacy) setMicMode("off"); } break;
     case "call": renderCall(m); if (m.state === "ended") dashboardNudge(); break;
     case "local_pull":
@@ -198,11 +199,11 @@ function onEvent(m) {
 }
 
 // ── conversation rendering ───────────────────────────────────────
-function addUser(text, speaker, source) {
+function userEl(text, speaker, source) {
   const who = h("div", { class: "who" }, speaker || "You", source === "voice" ? h("span", {}, "· spoken") : null);
-  const el = h("div", { class: "msg user" }, who, h("div", { class: "body", html: md(text) }));
-  $("#messages").append(el); scrollThread();
+  return h("div", { class: "msg user" }, who, h("div", { class: "body", html: md(text) }));
 }
+function addUser(text, speaker, source) { $("#messages").append(userEl(text, speaker, source)); scrollThread(); }
 // which AI wrote this reply: "Local · qwen3.5:9b" or "Claude · claude-sonnet-…"
 function engineBadge(el, name) {
   if (!el || !name) return;
@@ -298,22 +299,56 @@ function fileChip(m) {
   (t?.el || $("#messages")).append(a);
 }
 
+function historyNodes(msgs) {
+  const box = document.createDocumentFragment();
+  for (const m of msgs) {
+    if (m.role === "user") box.append(userEl(m.text.replace(/^\[[^\]]{1,40}\]\s*/, ""), m.speaker));
+    else {
+      const prev = box.lastElementChild;
+      if (prev?.classList.contains("edwin")) { prev.querySelector(".body").insertAdjacentHTML("beforeend", md(m.text)); if (m.engine && !prev.querySelector(".engine")) engineBadge(prev, m.engine); continue; }
+      const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, m.speaker || S.state?.settings?.assistant_name || "Edwin"), h("div", { class: "body", html: md(m.text) }));
+      box.append(el);
+      if (m.engine) engineBadge(el, m.engine);
+    }
+  }
+  return box;
+}
+// The chat title; a chat an agent call-out opened shows that agent's colour in front.
+function threadTitle() {
+  const sess = (S.state?.sessions || []).find((s) => s.id === S.session);
+  const el = $("#session-title");
+  el.textContent = S.session.startsWith("tmp-") ? "Temporary chat" : sess?.title || "Conversation";
+  const ag = sess?.meta?.agent && (S.state?.settings?.personas || []).find((p) => p.name === sess.meta.agent);
+  el.style.removeProperty("--agent");
+  el.classList.toggle("agent-thread", !!ag);
+  if (ag) { el.style.setProperty("--agent", ag.color || "var(--arc)"); el.title = `${ag.agent || ag.name}'s chat`; } else el.removeAttribute("title");
+  return sess;
+}
 async function loadHistory() {
   try {
     const d = await api(`/api/sessions/${encodeURIComponent(S.session)}/messages`);
     $("#messages").innerHTML = "";
-    for (const m of d.messages) {
-      if (m.role === "user") addUser(m.text.replace(/^\[[^\]]{1,40}\]\s*/, ""), m.speaker);
-      else {
-        const prev = $("#messages").lastElementChild;
-        if (prev?.classList.contains("edwin")) { prev.querySelector(".body").insertAdjacentHTML("beforeend", md(m.text)); if (m.engine && !prev.querySelector(".engine")) engineBadge(prev, m.engine); continue; }
-        const el = h("div", { class: "msg edwin" }, h("div", { class: "who" }, m.speaker || S.state?.settings?.assistant_name || "Edwin"), h("div", { class: "body", html: md(m.text) }));
-        $("#messages").append(el);
-        if (m.engine) engineBadge(el, m.engine);
-      }
-    }
-    const sess = (S.state?.sessions || []).find((s) => s.id === S.session);
-    $("#session-title").textContent = S.session.startsWith("tmp-") ? "Temporary chat" : sess?.title || "Conversation";
+    $("#messages").append(historyNodes(d.messages));
+    const sess = threadTitle();
+    renderPersonas(sess?.meta || {});
+    scrollThread();
+  } catch {}
+}
+// An agent call-out ("Forge, run the tests") moved this HUD's conversation to another chat on the server.
+// Its turn is already on the way, so keep whatever streams in and put the chat's earlier messages above it.
+async function followThread(id, ts) {
+  if (!id || id === S.session) return;
+  LS.set("sessionDay", today());
+  S.session = id; LS.set("session", id);
+  $("#pane-thread").classList.remove("temp");
+  $("#btn-temp").setAttribute("aria-pressed", "false");
+  $("#messages").innerHTML = "";
+  try {
+    const [d] = await Promise.all([api(`/api/sessions/${encodeURIComponent(id)}/messages`), refreshState()]);
+    if (S.session !== id) return;
+    const before = d.messages.filter((m) => !ts || !m.ts || m.ts < ts);
+    $("#messages").prepend(historyNodes(before));
+    const sess = threadTitle();
     renderPersonas(sess?.meta || {});
     scrollThread();
   } catch {}
@@ -540,6 +575,7 @@ async function refreshState() {
   $("#chip-lockdown").hidden = !st.lockdown;
   setStandby(!!st.standby);
   renderPresence(st.presence); renderPower(st.usage); renderMetrics(st.metrics); renderJobs(st.jobs);
+  if (S.session && $("#session-title")) threadTitle();
   if (!st.settings.anthropic_api_key && !refreshState.nagged) {
     refreshState.nagged = true;
     toast("One step left", "Add your Anthropic API key in Settings → General to bring Edwin online.", "high", 12000);
@@ -677,7 +713,9 @@ async function openSessions() {
   const d = await api("/api/sessions");
   const ul = $("#sessions-list"); ul.innerHTML = "";
   for (const s of d.sessions.filter((s) => !s.id.startsWith("bg-"))) {
-    ul.append(h("li", {}, h("button", { onclick: () => switchSession(s.id) }, h("span", {}, s.title || s.id), h("span", { class: "when" }, timeAgo(s.updated)))));
+    const ag = s.meta?.agent && (S.state?.settings?.personas || []).find((p) => p.name === s.meta.agent);
+    ul.append(h("li", {}, h("button", { onclick: () => switchSession(s.id), class: ag ? "agent-thread" : "", style: ag ? `--agent:${ag.color || "var(--arc)"}` : "" },
+      h("span", {}, s.title || s.id), h("span", { class: "when" }, timeAgo(s.updated)))));
   }
   $("#sessions-sheet").hidden = false;
 }

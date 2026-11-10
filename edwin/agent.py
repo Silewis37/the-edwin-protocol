@@ -565,7 +565,12 @@ class Agent:
             t = await self.quick(f"Give a 2-5 word title for a conversation that starts with:\n{first[:500]}\n"
                                  "Reply with the title only, no quotes.", max_tokens=200)
             if t:
-                self.edwin.sessions.set_title(sid, t.strip('"'))
+                t = t.strip('"')
+                modes = getattr(self.edwin, "modes", None)
+                tagged = modes.get(modes.thread_agent(sid)) if modes is not None else None
+                if tagged:                  # a call-out's chat keeps its agent's name in front: "Forge · Test run"
+                    t = f"{modes.label(tagged)} · {t}"
+                self.edwin.sessions.set_title(sid, t)
                 await self.edwin.hub.emit({"type": "sessions"})
         except Exception:
             pass

@@ -41,6 +41,14 @@ then set its port back: `.venv\Scripts\python -m edwin settings set port 8751`. 
 phone line switched **off** in the dev copy (or use a separate test bot / number): two Edwins on one bot token or
 Twilio number fight over the messages.
 
+## Using VS Code
+
+If you cloned with VS Code, the code is there but nothing is installed yet. Once:
+**Terminal → Run Task… → "Edwin: set up this copy"** (creates `.venv`, installs everything, port 8751, own data).
+Then **F5** (Run and Debug → *Edwin (dev)*) starts it at http://localhost:8751 — breakpoints work, Shift+F5 stops it.
+Tasks also has **"Edwin: run tests"** and **"Edwin: check this install (doctor)"**. Install the *Python* extension
+if VS Code offers it.
+
 ## 3. Run it while you work
 
 From the dev folder:
@@ -63,7 +71,7 @@ From the dev folder:
 |---|---|
 | Add a tool Edwin can use (a new skill) | `edwin/tools/` — copy a small module like `agents_tools.py`, then add its name to the list in `edwin/tools/__init__.py`. Or write a plugin: **PLUGINS.md** |
 | Change how he thinks / his prompt | `edwin/prompts.py`, `edwin/agent.py`, `edwin/app.py` (`dynamic_context`) |
-| Agents and modes (Forge, Ledger…) | `edwin/modes.py` |
+| Agents and modes (Forge, Ledger…) | `edwin/modes.py` (call-outs open a chat: `open_thread` / `return_thread`, setting `agent_new_chat` = new / reuse / off; the agent is stored in the chat's meta, kv `agent_threads` and `pre_callout_thread` per person; `VoicePipeline.callout` moves the HUD with a `thread_opened` event) |
 | A new setting | `edwin/config.py` (the `Settings` class), and `edwin/integrations.py` for Settings → Integrations fields |
 | An API endpoint the HUD calls | `edwin/server.py` |
 | The HUD | `edwin/web/index.html`, `edwin/web/js/app.js`, `edwin/web/css/hud.css`; customizer `hud_custom.js`; widgets & agents `widgets_ui.js`; reactor drawing `reactor.js` |

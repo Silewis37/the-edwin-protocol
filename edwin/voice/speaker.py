@@ -13,7 +13,6 @@ from __future__ import annotations
 import logging
 import threading
 import time
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,9 +65,8 @@ class SpeakerEngine:
             path = self.models_dir / MODEL_NAME
             if not path.exists():
                 log.info("downloading speaker model (26 MB)…")
-                tmp = path.with_suffix(".part")
-                urllib.request.urlretrieve(MODEL_URL, tmp)
-                tmp.rename(path)
+                from ..netssl import download
+                download(MODEL_URL, path)
             cfg = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(path), num_threads=2)
             if not cfg.validate():
                 raise RuntimeError("invalid speaker model config")

@@ -518,7 +518,8 @@ def cmd_plugin(a) -> None:
         if src.startswith(("http://", "https://")):
             if "github.com" in src and "/blob/" in src:
                 src = src.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/")
-            dest.write_bytes(urllib.request.urlopen(src, timeout=60).read())
+            from .netssl import urlopen as _sopen
+            dest.write_bytes(_sopen(src, timeout=60).read())
         else:
             shutil.copy2(src, dest)
         from .plugins import PluginManager

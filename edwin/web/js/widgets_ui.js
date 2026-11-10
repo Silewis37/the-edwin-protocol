@@ -168,6 +168,11 @@ export async function openModeEditor() {
       h("label", { class: "chk", style: "display:flex;gap:8px;align-items:center" },
         h("input", { type: "checkbox", checked: d.callout, onchange: async (e) => { await api("/api/modes", { method: "POST", body: { callout: e.target.checked } }); toast(e.target.checked ? "Call agents by name: on" : "Call agents by name: off"); } }),
         "Call an agent by name to make it the active one (“Forge, run the tests”, “hey Ledger…”). Their names also wake Edwin."),
+      h("label", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, "When you call an agent by name, open",
+        h("select", { onchange: async (e) => { const r = await api("/api/modes", { method: "POST", body: { new_chat: e.target.value } }); if (r.ok) toast("Saved"); } },
+          ...[["new", "a new chat each time"], ["reuse", "that agent's own chat (one per agent)"], ["off", "nothing — stay in this chat"]]
+            .map(([v, l]) => h("option", { value: v, selected: (d.new_chat || "new") === v }, l))),
+        h("span", { class: "tiny" }, "“Edwin, …” takes you back to the chat you were in.")),
       box,
       h("div", { class: "row", style: "gap:8px;margin-top:10px;flex-wrap:wrap" },
         h("button", { class: "btn small", type: "button", onclick: () => { list.push({ name: "New mode", color: "#8FE3FF", model: "auto", areas: [], instructions: "" }); draw(); } }, "+ New mode"),

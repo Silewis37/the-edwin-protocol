@@ -54,6 +54,13 @@ class Hub:
                 continue
             self._put(c, msg)
 
+    def emit_to_nowait(self, client_id: str, event: dict[str, Any]) -> None:
+        """One event to one client, from sync code."""
+        c = self.clients.get(client_id)
+        if c is not None:
+            event.setdefault("ts", time.time())
+            self._put(c, json.dumps(event, default=str))
+
     def broadcast_nowait(self, event: dict[str, Any]) -> None:
         event.setdefault("ts", time.time())
         msg = json.dumps(event, default=str)

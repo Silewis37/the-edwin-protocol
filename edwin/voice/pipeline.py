@@ -217,7 +217,7 @@ class VoicePipeline:
             # typing to him, or push-to-talk, is deliberate: wake quietly and handle the request
             await self.wake_from_standby(client, quiet=True)
         if source == "voice" and not self._bound(client):
-            text = self.callout(text, person, voice=True)
+            text = self.callout(text, person, voice=True, client=client)
         follow = time.time() < getattr(client, "follow_up_until", 0)
         # Answers to a pending confirmation, and "stop" while Edwin is talking, never need the wake word.
         bare = wake_match(text, e.wake_names())[1] if source == "voice" else text
@@ -300,8 +300,17 @@ class VoicePipeline:
         modes = getattr(self.edwin, "modes", None)
         return bool(modes is not None and modes.channel_agent(getattr(client, "session_id", "") or "") is not None)
 
-    def callout(self, text: str, person: Person, *, voice: bool) -> str:
-        """"Forge, run the tests" → switch to the Forge agent (if call-outs are on) and pass on the request."""
+    def _move(self, client, sid: str | None, agent: str) -> None:
+        """Run this client's next turn in chat `sid` and tell its HUD to switch to it."""
+        if client is None or not sid or sid == client.session_id:
+            return
+        client.session_id = sid
+        self.edwin.hub.emit_to_nowait(client.id, {"type": "thread_opened", "thread_id": sid, "agent": agent})
+
+    def callout(self, text: str, person: Person, *, voice: bool, client: "Client | None" = None) -> str:
+        """"Forge, run the tests" → switch to the Forge agent (if call-outs are on) and pass on the request.
+        With a client, the request also moves to a chat of its own (settings.agent_new_chat), and "Edwin, …"
+        goes back to the chat that was open before the call-out."""
         e = self.edwin
         modes = getattr(e, "modes", None)
         if modes is None:
@@ -313,10 +322,14 @@ class VoicePipeline:
             if not modes.active_name(person):
                 return text
             modes.set_active(person, "")
+            if client is not None:
+                self._move(client, modes.return_thread(person, client.session_id), "")
             return text if voice else (rest or f"(You were just called by name as {e.name_for(person)}. Greet them "
                                                 "in one short sentence.)")
         if modes.active_name(person) != m["name"]:
             modes.set_active(person, m["name"])
+        if client is not None:
+            self._move(client, modes.open_thread(person, m, rest, client.session_id), m["name"])
         if voice:      # keep a wake word in front so the usual wake-word handling still sees it was for him
             return f"{e.name_for(person)}, {rest}".strip(" ,") if rest else e.name_for(person)
         return rest or f"(You were just called by name as {modes.label(m)}. Greet them in one short sentence.)"
@@ -325,7 +338,7 @@ class VoicePipeline:
                        images: list | None = None, deep: bool = False, focus: str | None = None) -> str:
         e = self.edwin
         if source == "text" and not self._bound(client):
-            text = self.callout(text, person, voice=False)
+            text = self.callout(text, person, voice=False, client=client)
         if UPDATE_PROTOCOL.match(text.strip()):
             await self.update_protocol(client, person, source)
             return ""
