@@ -22,8 +22,15 @@ all = ["edwin[voice,browser,extras]"]
 edwin = "edwin.cli:main"
 
 [tool.setuptools]
-packages = ["edwin", "edwin.tools", "edwin.voice"]
+# the web and data folders are listed too (they hold the HUD and guides, not Python), so setuptools ships them
+# without "Package 'edwin.web.js' is absent from the packages configuration" warnings
+packages = ["edwin", "edwin.tools", "edwin.voice", "edwin.web", "edwin.web.js", "edwin.web.css",
+            "edwin.data", "edwin.data.guides"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-edwin = ["web/*", "web/js/*", "web/css/*", "data/*.json", "data/guides/*.md"]
+"edwin.web" = ["*"]
+"edwin.web.js" = ["*.js"]
+"edwin.web.css" = ["*.css"]
+"edwin.data" = ["*.json"]
+"edwin.data.guides" = ["*.md"]
