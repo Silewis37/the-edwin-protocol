@@ -87,4 +87,25 @@ assert not updater.check()["available"]
 mode["auth"] = False
 info = updater.check()
 assert not info["available"] and "Settings → Integrations → GitHub" in info["error"], info
+
+# a git copy on main whose git can't reach GitHub (private repo sign-in, certificates, proxy…) falls back to releases
+import subprocess  # noqa: E402
+mode["auth"] = True
+g = Path(tempfile.mkdtemp())
+(g / "edwin").mkdir()
+(g / "edwin/__init__.py").write_text('__version__ = "1.20.4"\n')
+for a in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"],
+          ["remote", "add", "origin", str(g / "nowhere.git")]):
+    subprocess.run(["git", "-C", str(g), *a], check=True, capture_output=True)
+updater.ROOT = g
+info = updater.check()
+assert info["available"] and info["latest"] == "1.21.0" and "git couldn't reach GitHub" in info["via"], info
+out = updater.fetch(None)
+assert "release download was used" in out and '"1.21.0"' in (g / "edwin/__init__.py").read_text(), out
+assert (g / ".git").exists()                                                 # the git folder is kept
+mode["auth"] = False
+updater.ROOT = g
+(g / "edwin/__init__.py").write_text('__version__ = "1.20.4"\n')
+info = updater.check()
+assert not info["available"] and "with git" in info["error"] and "releases" in info["error"], info
 print("release updates OK")
