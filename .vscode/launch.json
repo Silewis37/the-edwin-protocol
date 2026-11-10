@@ -1,6 +1,6 @@
 {
   // Press F5 (Run and Debug → "Edwin (dev)") to start this copy at http://localhost:8751.
-  // First time? Run the task "Edwin: set up this copy" (Terminal → Run Task…) — it creates .venv and installs everything.
+  // The first F5 sets this copy up automatically (creates .venv and installs everything — a few minutes).
   "version": "0.2.0",
   "configurations": [
     {
@@ -12,6 +12,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "windows": { "python": "${workspaceFolder}\\.venv\\Scripts\\python.exe" },
+      "preLaunchTask": "Edwin: set up if needed",
       "console": "integratedTerminal",
       "justMyCode": true
     }
