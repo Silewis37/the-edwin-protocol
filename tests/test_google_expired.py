@@ -76,6 +76,20 @@ async def main():
                                     "id_token": "a." + __import__("base64").urlsafe_b64encode(b'{"email":"sam@gmail.com"}').decode().rstrip("=") + ".c"}, "")
     acc = {a["slug"]: a for a in e.oauth.accounts("google")}
     assert not acc["main"].get("expired") and not e.db.kv_get("oauth_expired_note:oauth:google:main")
+    # redirect_uri_mismatch: with a Public URL set (Tailscale/phone), a sign-in started on this computer still comes
+    # back via localhost (what the setup guide registers); one started elsewhere uses the Public URL — and the code
+    # exchange sends the same address that the sign-in used.
+    e.settings.public_base_url = "https://desk.tail1234.ts.net/"
+    import urllib.parse as up
+    u = up.urlsplit(e.oauth.authorize_url("google", "", "http://localhost:8750"))
+    q = dict(up.parse_qsl(u.query))
+    assert q["redirect_uri"] == "http://localhost:8750/api/oauth/google/callback", q
+    st = e.db.kv_get(f"oauth_state:{q['state']}")
+    assert st["redirect"] == q["redirect_uri"]
+    q2 = dict(up.parse_qsl(up.urlsplit(e.oauth.authorize_url("google", "", "https://desk.tail1234.ts.net")).query))
+    assert q2["redirect_uri"] == "https://desk.tail1234.ts.net/api/oauth/google/callback"
+    assert e.oauth.redirect_uris("google") == ["http://localhost:8750/api/oauth/google/callback",
+                                               "https://desk.tail1234.ts.net/api/oauth/google/callback"]
     print("google expired OK")
     await e.http.aclose()
 

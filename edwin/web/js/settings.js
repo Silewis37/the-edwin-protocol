@@ -847,7 +847,18 @@ function integCard(i, st) {
       out.textContent = r.message + (r.repos?.length ? ` First few: ${r.repos.slice(0, 6).join(", ")}` : "");
       out.style.color = r.ok ? "var(--ok)" : "var(--alert)"; } }, "Test"), out);
   }
-  if (i.id === "google") details.append(googleAccounts(st.oauth.google_accounts || []));
+  if (i.id === "google") {
+    const box = h("div", { class: "field", style: "margin-top:10px" },
+      h("label", {}, "Authorized redirect URIs — your Google Cloud OAuth client must list each of these exactly"));
+    details.append(box);
+    api("/api/oauth/google/redirects").then((d) => {
+      for (const u of d.uris) box.append(h("div", { class: "row", style: "gap:8px;margin-top:4px" },
+        h("input", { value: u, readonly: true, style: "flex:1;min-width:0" }),
+        h("button", { class: "btn small", onclick: () => copyText(u) }, "Copy")));
+      box.append(h("div", { class: "help" }, "Google Cloud console → Google Auth Platform → Clients → your client → Authorized redirect URIs → + Add URI, paste, Save (it can take a few minutes to apply). Seeing “Error 400: redirect_uri_mismatch” means one of these is missing or differs (http vs https, port, a trailing slash)."));
+    }).catch(() => {});
+    details.append(googleAccounts(st.oauth.google_accounts || []));
+  }
   if (i.id === "phone") details.append(phoneBox());
   if (i.id === "quickbooks") details.append(oauthBox("quickbooks", st.oauth.quickbooks, "Connect QuickBooks"), qbManual());
   if (i.id === "discord_bot") details.append(h("div", { class: "setup" }, h("b", {}, "Status: "), st.discord?.status || "off",

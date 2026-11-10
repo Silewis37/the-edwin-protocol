@@ -121,12 +121,25 @@ class OAuth:
         if PROVIDERS.get(provider, {}).get("multi"):
             return f"oauth:{provider}:{self.resolve(provider, account)['slug']}"
         return f"oauth:{provider}"
-    def redirect_uri(self, provider: str) -> str:
-        # Google only accepts localhost or a real public https address — never a home-network IP like
-        # 192.168.x.x. So unless a Public URL is set, sign-ins always come back via localhost.
+    def redirect_uri(self, provider: str, started_on: str = "") -> str:
+        """Where the provider sends the browser back after sign-in. Google only accepts localhost or a real public
+        https address — never a home-network IP like 192.168.x.x. A sign-in started on this computer (localhost)
+        comes back via localhost even when a Public URL is set (that one is for phones, Twilio, Tailscale…), so the
+        localhost address from the setup guide keeps working; a sign-in started from elsewhere uses the Public URL."""
         s = self.edwin.settings
-        base = s.public_base_url.rstrip("/") if s.public_base_url else f"http://localhost:{s.port}"
-        return f"{base}/api/oauth/{provider}/callback"
+        local = f"http://localhost:{s.port}/api/oauth/{provider}/callback"
+        host = (urllib.parse.urlsplit(started_on).hostname or "") if started_on else ""
+        if not s.public_base_url or host in ("localhost", "127.0.0.1", "::1"):
+            return local
+        return f"{s.public_base_url.rstrip('/')}/api/oauth/{provider}/callback"
+
+    def redirect_uris(self, provider: str) -> list[str]:
+        """Every address the provider's app settings must list (Google: Authorized redirect URIs), exactly."""
+        s = self.edwin.settings
+        out = [f"http://localhost:{s.port}/api/oauth/{provider}/callback"]
+        if s.public_base_url:
+            out.append(f"{s.public_base_url.rstrip('/')}/api/oauth/{provider}/callback")
+        return out
 
     def creds(self, provider: str) -> tuple[str, str]:
         p = PROVIDERS[provider]
@@ -139,10 +152,11 @@ class OAuth:
         if not cid:
             raise ValueError(f"Enter the {provider} client ID and secret in Settings first.")
         state = secrets.token_urlsafe(16)
+        redirect = self.redirect_uri(provider, back_to)
         self.edwin.db.kv_set(f"oauth_state:{state}", {"provider": provider, "ts": time.time(),
                                                       "account": (account or "").strip()[:60],
-                                                      "back_to": back_to})
-        q = {"client_id": cid, "redirect_uri": self.redirect_uri(provider), "response_type": "code",
+                                                      "back_to": back_to, "redirect": redirect})
+        q = {"client_id": cid, "redirect_uri": redirect, "response_type": "code",
              "scope": " ".join(p["scopes"]), "state": state, **p["extra"]}
         return p["auth"] + "?" + urllib.parse.urlencode(q)
 
@@ -166,7 +180,7 @@ class OAuth:
             raise RuntimeError("Login link expired or invalid — start the connection again.")
         self.edwin.db.execute("DELETE FROM kv WHERE k=?", (f"oauth_state:{state}",))
         tok = await self._token_request(provider, {"grant_type": "authorization_code", "code": code,
-                                                   "redirect_uri": self.redirect_uri(provider)})
+                                                   "redirect_uri": st.get("redirect") or self.redirect_uri(provider)})
         if PROVIDERS[provider].get("multi"):
             return self._add_account(provider, tok, st.get("account", ""))
         self._store(f"oauth:{provider}", tok, extra or {})

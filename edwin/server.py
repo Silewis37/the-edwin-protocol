@@ -1598,6 +1598,15 @@ async def oauth_start(provider: str, request: Request):
         return HTMLResponse(f"<h3>{ex}</h3>", status_code=400)
 
 
+@app.get("/api/oauth/{provider}/redirects")
+async def oauth_redirects(provider: str, request: Request):
+    authed(request)
+    from .oauth import PROVIDERS
+    if provider not in PROVIDERS:
+        raise HTTPException(404)
+    return {"uris": edwin.oauth.redirect_uris(provider)}
+
+
 @app.get("/api/oauth/{provider}/callback")
 async def oauth_callback(provider: str, request: Request, code: str = "", state: str = "", realmId: str = "",
                          error: str = ""):
