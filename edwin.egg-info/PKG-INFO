@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: edwin
-Version: 1.20.7
+Version: 1.20.8
 Summary: The E.D.W.I.N. Protocol — Edwin, a personal J.A.R.V.I.S.-style AI assistant powered by Claude
 Requires-Python: >=3.10
 Requires-Dist: anthropic>=2.0
