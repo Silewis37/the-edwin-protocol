@@ -47,7 +47,7 @@ class R:
         return False
 
 
-def fake_urlopen(req, timeout=0):
+def fake_urlopen(req, timeout=0, **kw):
     calls.append(req)
     if not mode["auth"]:
         raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
