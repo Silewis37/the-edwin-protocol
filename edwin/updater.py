@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -18,6 +19,7 @@ from . import __version__
 
 ROOT = Path(__file__).resolve().parent.parent
 KEEP = {"data", ".venv", ".env", ".git", "Edwin.exe"}          # never overwritten or deleted
+REPO = "Silewis37/the-edwin-protocol"      # where installed copies (Setup.exe, .deb, .run, a zip) look for releases
 CODE_ITEMS = ["edwin", "scripts", "tests", "deploy", "requirements.txt", "pyproject.toml", "README.md", "INSTALL.md",
               "INTEGRATIONS.md", "JARVIS_RESEARCH.md", "PLUGINS.md", "LOCAL_AI.md", "examples", "Install-Edwin.bat", "Install-Edwin.command", "install.sh",
               "Start-Edwin.bat", "Dockerfile", "docker-compose.yml", "node.json.example", ".env.example"]
@@ -137,6 +139,11 @@ def fetch(source: str | None) -> str:
         if out.returncode != 0:
             raise RuntimeError("git update failed:\n" + out.stderr.strip())
         return out.stdout.strip() or "updated from git"
+    if not source:
+        try:
+            return _fetch_release()            # Setup.exe / .deb / .run / zip installs: the latest GitHub release
+        except PermissionError as ex:
+            raise RuntimeError(str(ex)) from None
     raise RuntimeError("No update source. Use one of:\n"
                        "  edwin update --zip path/to/New-Edwin.zip\n"
                        "  edwin update --url https://…/edwin.zip   (or set update_source in settings)\n"
@@ -286,8 +293,7 @@ def check() -> dict:
     import re
     cur = _read_version()
     if not ((ROOT / ".git").exists() and shutil.which("git")):
-        return {"available": False, "current": cur, "error": "Not linked to GitHub, so updates can't be checked "
-                "automatically (Settings → Plugins & updates)."}
+        return _check_release(cur)
     fe = _git("fetch", "-q", "origin")
     if fe.returncode != 0:
         return {"available": False, "current": cur, "error": "Couldn't reach GitHub: " + fe.stderr.strip()[-200:]}
@@ -302,6 +308,61 @@ def check() -> dict:
     n = int(behind or 0)
     return {"available": n > 0 and _vkey(latest) >= _vkey(cur), "current": cur, "latest": latest,
             "commits": n, "changes": changes}
+
+
+# ── installed copies (Setup.exe, .deb, .run, a downloaded zip): update from GitHub Releases ──
+def _gh(path: str, raw: bool = False):
+    """GitHub REST call. The repository is private, so it uses the token from Settings → Integrations → GitHub
+    (read access to the repository is enough)."""
+    import json as _json
+    try:
+        from .config import load_settings
+        tok = (load_settings().github_token or "").strip()
+    except Exception:
+        tok = ""
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}{path}", headers={
+        "Accept": "application/octet-stream" if raw else "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "the-edwin-protocol-updater",
+        **({"Authorization": f"Bearer {tok}"} if tok else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=120 if raw else 20) as r:
+            data = r.read()
+    except urllib.error.HTTPError as ex:
+        if ex.code in (401, 403, 404):
+            raise PermissionError(
+                "Can't see Edwin's releases on GitHub" + (" — the GitHub token was refused" if tok else "") + ". "
+                "The repository is private: add a GitHub token with read access to the-edwin-protocol in Settings → "
+                "Integrations → GitHub, then check again.") from None
+        raise RuntimeError(f"GitHub said {ex.code}") from None
+    return data if raw else _json.loads(data)
+
+
+def _latest_release() -> dict:
+    rel = _gh("/releases/latest")
+    tag = rel.get("tag_name") or ""
+    return {"tag": tag, "version": tag.lstrip("vV"), "notes": rel.get("body") or "", "name": rel.get("name") or tag}
+
+
+def _check_release(cur: str) -> dict:
+    try:
+        rel = _latest_release()
+    except (PermissionError, RuntimeError) as ex:
+        return {"available": False, "current": cur, "error": str(ex)}
+    except Exception as ex:
+        return {"available": False, "current": cur, "error": f"Couldn't reach GitHub: {ex}"}
+    changes = [ln.strip()[2:] for ln in rel["notes"].splitlines() if ln.strip().startswith(("* ", "- "))][:12]
+    return {"available": _vkey(rel["version"]) > _vkey(cur), "current": cur, "latest": rel["version"],
+            "commits": 0, "changes": changes or [rel["name"]], "source": "release"}
+
+
+def _fetch_release() -> str:
+    cur = _read_version()
+    rel = _latest_release()
+    if _vkey(rel["version"]) <= _vkey(cur):
+        return f"already on the latest release (v{cur})"
+    say(f"Downloading v{rel['version']} from GitHub …")
+    _apply_zip(_gh(f"/zipball/{rel['tag']}", raw=True))
+    return f"updated to v{rel['version']} (GitHub release)"
 
 
 # ── plugins ─────────────────────────────────────────────────────────
