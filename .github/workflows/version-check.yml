@@ -1,0 +1,42 @@
+# Runs on every pull request into main (e.g. development → main) and fails if the version number wasn't raised,
+# or if edwin/__init__.py and pyproject.toml disagree. Without a higher version, merging builds no new installer and
+# copies installed from Setup.exe / .deb / .run are never told about the update. See DEVELOPER_CHECKLIST.md.
+name: Version check
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version raised and consistent
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+          def ver(text, pat):
+              m = re.search(pat, text, re.M)
+              return m.group(1) if m else ""
+          init = open("edwin/__init__.py").read()
+          proj = open("pyproject.toml").read()
+          new = ver(init, r'^__version__\s*=\s*"([^"]+)"')
+          pv = ver(proj, r'^version\s*=\s*"([^"]+)"')
+          base = subprocess.run(["git", "show", "origin/main:edwin/__init__.py"], capture_output=True, text=True).stdout
+          old = ver(base, r'^__version__\s*=\s*"([^"]+)"')
+          key = lambda v: tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+          ok = True
+          if new != pv:
+              print(f"::error::edwin/__init__.py says {new} but pyproject.toml says {pv}: make them the same.")
+              ok = False
+          if not old or key(new) <= key(old):
+              print(f"::error::Version {new} isn't higher than main's {old}. Raise it in edwin/__init__.py AND "
+                    f"pyproject.toml on development (e.g. {old} -> next patch/minor), push, and this check re-runs.")
+              ok = False
+          if ok:
+              print(f"OK: {old} -> {new}. Merging builds the {new} installers and tells installed copies.")
+          sys.exit(0 if ok else 1)
+          PY

@@ -105,6 +105,8 @@ only fast-forwards: if you have uncommitted changes it stops and tells you, and 
 
 ## 7. Ship it to your normal Edwin
 
+Follow **[DEVELOPER_CHECKLIST.md](DEVELOPER_CHECKLIST.md)** step by step. The short version:
+
 When a feature is ready, open a pull request on GitHub from **development → main**
 (github.com/Silewis37/the-edwin-protocol → Pull requests → New → base `main`, compare `development`) and merge it.
 To build new downloadable apps, bump the version in **both** `edwin/__init__.py` and `pyproject.toml` in that

@@ -25,6 +25,10 @@ jobs:
         run: |
           V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' edwin/__init__.py)
           TAG="v$V"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "The E.D.W.I.N. Protocol $V" \
-            --notes "Download the app for your computer below. Windows: The-EDWIN-Protocol-Setup.exe · Ubuntu/Debian: the-edwin-protocol_all.deb · any Linux: The-EDWIN-Protocol-Linux.run"
+          # a draft until every file is uploaded, so nobody downloads a half-finished release; then it becomes
+          # "Latest", which is what installed copies (Setup.exe / .deb / .run) check for updates
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+            --title "The E.D.W.I.N. Protocol $V" --generate-notes \
+            --notes "Download the app for your computer below. Windows: The-EDWIN-Protocol-Setup.exe · Ubuntu/Debian: the-edwin-protocol_all.deb · any Linux: The-EDWIN-Protocol-Linux.run · checksums: SHA256SUMS.txt"
           gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false --latest

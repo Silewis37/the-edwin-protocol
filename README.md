@@ -41,7 +41,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 
 **From the source code instead:** Windows: double-click **`Install-Edwin.bat`** · Mac: right-click **`Install-Edwin.command`** → Open · Linux / server: `./install.sh`. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
 
-**Programming Edwin yourself:** the **`development`** branch installs as a separate copy next to your normal one (own data, port 8751, "(Dev)" shortcuts). See **[DEVELOPMENT.md](DEVELOPMENT.md)**.
+**Programming Edwin yourself:** the **`development`** branch installs as a separate copy next to your normal one (own data, port 8751, "(Dev)" shortcuts). See **[DEVELOPMENT.md](DEVELOPMENT.md)**, and **[DEVELOPER_CHECKLIST.md](DEVELOPER_CHECKLIST.md)** before merging into `main`.
 
 ---
 
