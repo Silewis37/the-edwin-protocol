@@ -130,7 +130,9 @@ def fetch(source: str | None) -> str:
         if fe.returncode != 0:
             raise RuntimeError("Couldn't reach GitHub:\n" + fe.stderr.strip())
         branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
-        # code is managed by Edwin's updater, so local edits to tracked files are replaced (data/ is untracked)
+        if branch != "main":
+            return _update_dev(branch)
+        # main is managed by Edwin's updater, so local edits to tracked files are replaced (data/ is untracked)
         out = _git("reset", "--hard", f"origin/{branch}")
         if out.returncode != 0:
             raise RuntimeError("git update failed:\n" + out.stderr.strip())
@@ -139,6 +141,23 @@ def fetch(source: str | None) -> str:
                        "  edwin update --zip path/to/New-Edwin.zip\n"
                        "  edwin update --url https://…/edwin.zip   (or set update_source in settings)\n"
                        "  put Edwin in a git repository and run edwin update")
+
+
+def _update_dev(branch: str) -> str:
+    """A copy on another branch (e.g. 'development') is one you program yourself: never overwrite your work.
+    Uncommitted changes stop the update; otherwise only a fast-forward to GitHub's version of the branch."""
+    dirty = _git("status", "--porcelain", "--untracked-files=no").stdout.strip()
+    if dirty:
+        raise RuntimeError(f"You have uncommitted changes on '{branch}', so Edwin won't update over them.\n"
+                           "Commit them (git add -A; git commit -m \"...\") or stash them, then update again.\n"
+                           + "\n".join("  " + ln for ln in dirty.splitlines()[:12]))
+    if _git("rev-parse", "--verify", "-q", f"origin/{branch}").returncode != 0:
+        return f"'{branch}' isn't on GitHub yet — nothing to update (push it with: git push -u origin {branch})."
+    out = _git("merge", "--ff-only", f"origin/{branch}")
+    if out.returncode != 0:
+        raise RuntimeError(f"Your '{branch}' and GitHub's have both changed. Combine them yourself:\n"
+                           f"  git pull origin {branch}     (then fix any conflicts and commit)")
+    return out.stdout.strip() or f"updated {branch} from git"
 
 
 def reinstall() -> None:

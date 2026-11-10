@@ -1,9 +1,12 @@
 # The E.D.W.I.N. Protocol — installer for Windows 10/11.
 # Double-click Install-Edwin.bat (it runs this script). Safe to re-run: it updates in place.
 # The Setup .exe runs it as:  install.ps1 -Mode desktop -Quiet -NoShortcuts   (no questions; the app does setup)
-param([string]$Mode = "", [switch]$Quiet, [switch]$NoShortcuts)
+# A second copy to program yourself (e.g. the 'development' branch), next to your normal Edwin:
+#   install.ps1 -Dev      → desktop mode, port 8751, "(Dev)" shortcuts, never starts at login
+param([string]$Mode = "", [switch]$Quiet, [switch]$NoShortcuts, [switch]$Dev, [int]$Port = 0)
 $ErrorActionPreference = "Stop"
 $App = "The E.D.W.I.N. Protocol"
+if ($Dev) { $App = "$App (Dev)"; if (-not $Mode) { $Mode = "desktop" }; if (-not $Port) { $Port = 8751 } }
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $Host.UI.RawUI.WindowTitle = "$App installer"
@@ -74,7 +77,12 @@ if ($Quiet) {
   Say "Setup continues in the app: add your Claude API key (or Local AI) in Settings when it opens." "Green"
 } else {
   Step "Configuration"
+  if ($Port) { & $VPy -m edwin settings set port $Port | Out-Null }
   & $VPy -m edwin setup --mode $Mode
+}
+if ($Port) {
+  & $VPy -m edwin settings set port $Port | Out-Null
+  Say "This copy uses port $Port (http://localhost:$Port) and its own data folder: $Root\data" "Yellow"
 }
 
 # --- shortcuts / autostart ---------------------------------------------------------------------------
@@ -94,14 +102,15 @@ elseif ($Mode -eq "desktop") {
   Step "Creating shortcuts"
   $vpn = Test-Path "$env:USERPROFILE\.edwin\node.json"
   if (-not $NoShortcuts) {
-    Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Edwin.lnk", "$([Environment]::GetFolderPath('StartMenu'))\Programs\Edwin.lnk" -ErrorAction SilentlyContinue
+    if (-not $Dev) { Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Edwin.lnk", "$([Environment]::GetFolderPath('StartMenu'))\Programs\Edwin.lnk" -ErrorAction SilentlyContinue }
     Make-Shortcut "$([Environment]::GetFolderPath('Desktop'))\$App.lnk" "-m edwin tray --open" $App $vpn
     Make-Shortcut "$([Environment]::GetFolderPath('StartMenu'))\Programs\$App.lnk" "-m edwin tray --open" $App $vpn
   }
   # older versions put a startup shortcut here; the tray's "Start at login" replaces it
-  Remove-Item "$([Environment]::GetFolderPath('Startup'))\Edwin.lnk" -ErrorAction SilentlyContinue
+  if (-not $Dev) { Remove-Item "$([Environment]::GetFolderPath('Startup'))\Edwin.lnk" -ErrorAction SilentlyContinue }
   if ($vpn) { Say "The Edwin shortcut runs as administrator so WireGuard VPN switching works." "Yellow" }
-  if ((Read-Host "Start Edwin automatically when you log in? (y/N)") -match "^[yY]") {
+  if ($Dev) { Say "Dev copy: not set to start at login (your normal Edwin keeps that)." "Yellow" }
+  elseif ((Read-Host "Start Edwin automatically when you log in? (y/N)") -match "^[yY]") {
     if ($vpn) {
       schtasks /Create /F /TN "Edwin" /TR "`"$Pyw`" -m edwin tray" /SC ONLOGON /RL HIGHEST | Out-Null
     } else {

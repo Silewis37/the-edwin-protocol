@@ -9,14 +9,21 @@ ok() { printf "\033[92m%s\033[0m\n" "$*"; }
 warn() { printf "\033[93m%s\033[0m\n" "$*"; }
 step() { printf "\n\033[96m==> %s\033[0m\n" "$*"; }
 
-# ./install.sh [desktop|server|node] [--quiet] [--launch]
+# ./install.sh [desktop|server|node] [--quiet] [--launch] [--dev] [--port N]
 #   --quiet   no questions (the Linux app packages use this; setup continues in the app)
 #   --launch  start the app when done
-MODE=""; QUIET=0; LAUNCH=0
+#   --dev     a second copy to program yourself (e.g. the 'development' branch) next to your normal Edwin:
+#             desktop mode, port 8751, its own "(Dev)" menu entry, never starts at login
+MODE=""; QUIET=0; LAUNCH=0; DEV=0; PORT=""
+prev=""
 for arg in "$@"; do
-  case "$arg" in --quiet) QUIET=1 ;; --launch) LAUNCH=1 ;; desktop|server|node) MODE="$arg" ;; esac
+  if [ "$prev" = "--port" ]; then PORT="$arg"; prev=""; continue; fi
+  case "$arg" in --quiet) QUIET=1 ;; --launch) LAUNCH=1 ;; --dev) DEV=1 ;; --port) prev="--port" ;;
+    desktop|server|node) MODE="$arg" ;; esac
 done
 APP_NAME="The E.D.W.I.N. Protocol"
+SLUG="edwin"
+if [ "$DEV" = 1 ]; then APP_NAME="$APP_NAME (Dev)"; SLUG="edwin-dev"; MODE="${MODE:-desktop}"; PORT="${PORT:-8751}"; fi
 if [ -z "$MODE" ]; then
   c ""
   c "   THE E.D.W.I.N. PROTOCOL  -  installer"
@@ -80,17 +87,22 @@ if [ "$QUIET" = 1 ]; then
   ok "Setup continues in the app: add your Claude API key (or Local AI) in Settings when it opens."
 else
   step "Configuration"
+  [ -n "$PORT" ] && "$VPY" -m edwin settings set port "$PORT" >/dev/null
   "$VPY" -m edwin setup --mode "$MODE"
+fi
+if [ -n "$PORT" ]; then
+  "$VPY" -m edwin settings set port "$PORT" >/dev/null
+  warn "This copy uses port $PORT (http://localhost:$PORT) and its own data folder: $ROOT/data"
 fi
 
 # ── launchers / services ────────────────────────────────────────────
 if [ "$MODE" = "desktop" ]; then
   step "Creating a launcher"
   if [ "$OS" = "Darwin" ]; then
-    APP="$HOME/Applications/Edwin.command"; mkdir -p "$HOME/Applications"
+    APP="$HOME/Applications/$([ "$DEV" = 1 ] && echo Edwin-Dev || echo Edwin).command"; mkdir -p "$HOME/Applications"
     printf '#!/bin/bash\ncd "%s" && exec "%s" -m edwin tray --open\n' "$ROOT" "$VPY" > "$APP"; chmod +x "$APP"
-    ok "Launcher: ~/Applications/Edwin.command (drag it to your Dock)"
-    read -rp "Start Edwin automatically at login? (y/N): " a
+    ok "Launcher: $APP (drag it to your Dock)"
+    a=n; [ "$DEV" = 1 ] || read -rp "Start Edwin automatically at login? (y/N): " a
     if [[ "$a" =~ ^[yY] ]]; then
       PL="$HOME/Library/LaunchAgents/com.edwin.assistant.plist"; mkdir -p "$(dirname "$PL")"
       cat > "$PL" <<EOF
@@ -109,7 +121,7 @@ EOF
     mkdir -p "$HOME/.local/share/applications"
     if [ "${EDWIN_PACKAGED:-}" = 1 ]; then : # the .deb already added the app to the menu
     else
-    cat > "$HOME/.local/share/applications/edwin.desktop" <<EOF
+    cat > "$HOME/.local/share/applications/$SLUG.desktop" <<EOF
 [Desktop Entry]
 Name=$APP_NAME
 GenericName=AI assistant
@@ -124,7 +136,7 @@ Categories=Utility;
 EOF
     ok "Added $APP_NAME to your applications menu."
     fi
-    a=n; [ "$QUIET" = 1 ] || read -rp "Start Edwin automatically at login? (y/N): " a
+    a=n; [ "$QUIET" = 1 ] || [ "$DEV" = 1 ] || read -rp "Start Edwin automatically at login? (y/N): " a
     if [[ "$a" =~ ^[yY] ]]; then
       mkdir -p "$HOME/.config/systemd/user"
       cat > "$HOME/.config/systemd/user/edwin.service" <<EOF

@@ -205,10 +205,21 @@ class Watchdog:
             pass
 
 
+def _task_name() -> str:
+    """The login task's name: 'Edwin' for the normal copy (port 8750); a second copy (e.g. the dev branch on 8751)
+    gets its own, so switching it on or off never touches the normal Edwin's."""
+    try:
+        from .config import load_settings
+        port = int(load_settings().port)
+    except Exception:
+        port = 8750
+    return "Edwin" if port == 8750 else f"Edwin {port}"
+
+
 def _autostart_get() -> bool:
     if os.name != "nt":
         return False
-    r = subprocess.run(["schtasks", "/Query", "/TN", "Edwin"], capture_output=True, text=True)
+    r = subprocess.run(["schtasks", "/Query", "/TN", _task_name()], capture_output=True, text=True)
     return r.returncode == 0
 
 
@@ -218,10 +229,10 @@ def _autostart_set(on: bool) -> None:
     root = Path(__file__).resolve().parent.parent
     pyw = root / ".venv" / "Scripts" / "pythonw.exe"
     if on:
-        subprocess.run(["schtasks", "/Create", "/F", "/TN", "Edwin", "/TR", f'"{pyw}" -m edwin tray', "/SC", "ONLOGON"],
-                       capture_output=True)
+        subprocess.run(["schtasks", "/Create", "/F", "/TN", _task_name(), "/TR", f'"{pyw}" -m edwin tray', "/SC",
+                        "ONLOGON"], capture_output=True)
     else:
-        subprocess.run(["schtasks", "/Delete", "/F", "/TN", "Edwin"], capture_output=True)
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", _task_name()], capture_output=True)
 
 
 def run_tray(server_url: str | None = None, token: str | None = None, open_window: bool = False) -> None:

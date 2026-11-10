@@ -20,7 +20,8 @@
   <a href="#-works-with"><b>Integrations</b></a> ·
   <a href="#-things-to-say"><b>Things to say</b></a> ·
   <a href="LOCAL_AI.md"><b>Local AI</b></a> ·
-  <a href="PLUGINS.md"><b>Plugins</b></a>
+  <a href="PLUGINS.md"><b>Plugins</b></a> ·
+  <a href="DEVELOPMENT.md"><b>Develop</b></a>
 </p>
 
 <p align="center">
@@ -39,6 +40,8 @@
 Every installer gets Python and Edwin's libraries for you (a few minutes, needs internet), adds **The E.D.W.I.N. Protocol** to your Start menu or apps, and opens it. Running a newer installer later updates Edwin and keeps your settings, memories and passwords. All versions: **[Releases](https://github.com/Silewis37/the-edwin-protocol/releases)**.
 
 **From the source code instead:** Windows: double-click **`Install-Edwin.bat`** · Mac: right-click **`Install-Edwin.command`** → Open · Linux / server: `./install.sh`. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
+
+**Programming Edwin yourself:** the **`development`** branch installs as a separate copy next to your normal one (own data, port 8751, "(Dev)" shortcuts). See **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 
 ---
 
@@ -237,7 +240,7 @@ On Windows, run these from your Edwin folder as `.venv\Scripts\python -m edwin �
 
 ```
 ├─ Install-Edwin.bat / .command / install.sh   one-click installers (desktop · server · node)
-├─ INSTALL.md · INTEGRATIONS.md · LOCAL_AI.md · PLUGINS.md
+├─ INSTALL.md · INTEGRATIONS.md · LOCAL_AI.md · PLUGINS.md · DEVELOPMENT.md
 ├─ Dockerfile · docker-compose.yml · deploy/   server deployment (systemd, Caddy)
 ├─ tests/                                       unit and end-to-end tests
 └─ edwin/
