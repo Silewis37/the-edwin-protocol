@@ -195,6 +195,64 @@ class Modes:
                 return m, rest.strip()
         return None, text
 
+    # ── a call-out opens its own chat (settings.agent_new_chat: new | reuse | off) ──
+    def _kv_person(self, key: str, person: "Person | None", value=..., *, pop: bool = False):
+        d = self.edwin.db.kv_get(key, {}) or {}
+        k = self._key(person)
+        if pop:
+            v = d.pop(k, None)
+            self.edwin.db.kv_set(key, d)
+            return v
+        if value is ...:
+            return d.get(k)
+        d[k] = value
+        self.edwin.db.kv_set(key, d)
+        return value
+
+    def thread_agent(self, session_id: str) -> str:
+        """The mode name stored on a chat that a call-out opened ('' = none)."""
+        return (self.edwin.sessions.meta(session_id) or {}).get("agent", "") if session_id else ""
+
+    def open_thread(self, person: "Person | None", m: dict, request: str, current_sid: str) -> str | None:
+        """After 'Forge, …': the chat the request should run in, or None to stay in the current one.
+        'new' starts a fresh chat every time, 'reuse' reopens this agent's own chat (one per person and agent),
+        'off' stays put. Temporary chats stay temporary. Remembers the chat to return to on 'Edwin, …'."""
+        policy = (getattr(self.edwin.settings, "agent_new_chat", "new") or "new").lower()
+        if policy not in ("new", "reuse") or not m or m.get("normal") or (current_sid or "").startswith("tmp-"):
+            return None
+        S = self.edwin.sessions
+        sid = None
+        if policy == "reuse":
+            mine = (self._kv_person("agent_threads", person) or {}).get(m["name"])
+            if mine and self.edwin.db.one("SELECT id FROM sessions WHERE id=?", (mine,)):
+                sid = mine
+        if sid == current_sid and sid:
+            return None                                        # already in this agent's chat
+        # where 'Edwin, …' goes back to: the chat before the first call-out (agent → agent keeps the original)
+        if current_sid and not (self.thread_agent(current_sid) and self._kv_person("pre_callout_thread", person)):
+            self._kv_person("pre_callout_thread", person, current_sid)
+        if not sid:
+            import uuid
+            sid = "s-" + uuid.uuid4().hex[:12]
+            label = self.label(m)
+            req = re.sub(r"^\(You were just called by name.*", "", request or "").strip()
+            S.ensure(sid, f"{label} · {req[:40]}".strip(" ·") if req else label)
+            S.set_meta(sid, agent=m["name"])
+            if policy == "reuse":
+                threads = self._kv_person("agent_threads", person) or {}
+                threads[m["name"]] = sid
+                self._kv_person("agent_threads", person, threads)
+        return sid
+
+    def return_thread(self, person: "Person | None", current_sid: str) -> str | None:
+        """'Edwin, …' after a call-out: the chat that was open before it (once), or None to stay."""
+        if (getattr(self.edwin.settings, "agent_new_chat", "new") or "new").lower() not in ("new", "reuse"):
+            return None
+        sid = self._kv_person("pre_callout_thread", person, pop=True)
+        if not sid or sid == current_sid:
+            return None
+        return sid
+
     def current(self, person: "Person | None", session_id: str = "") -> dict | None:
         """Who answers in this conversation (None = the normal assistant).
         Normally the person's one active agent (chips, side reactors, thread header, voice). A Discord channel or an

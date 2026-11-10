@@ -115,6 +115,19 @@ def _bind_agent_page(sid: str) -> None:
         edwin.modes.set_channel_agent(sid, m)
 
 
+def _resume_thread_agent(client) -> None:
+    """Opening an old chat that an agent call-out started makes that agent active again."""
+    M = getattr(edwin, "modes", None)
+    if M is None or client.session_id.startswith("ag-"):
+        return
+    name = M.thread_agent(client.session_id)
+    if not name or not M.get(name):
+        return
+    person = edwin.people.resolve_typed(getattr(client, "profile", "") or None)
+    if M.active_name(person) != name:
+        M.set_active(person, name)
+
+
 def _agent_or_404(slug: str) -> dict | None:
     ok, m = edwin.modes.by_slug(slug)
     if not ok:
@@ -1421,6 +1434,7 @@ async def modes_get(request: Request, person: str = ""):
            for n in M.recent(p)]
     return {"modes": M.all(), "active": M.active_name(p), "person": p.name, "recent": rec,
             "assistant": edwin.settings.assistant_name, "callout": edwin.settings.agent_callout,
+            "new_chat": edwin.settings.agent_new_chat,
             "areas": [{"id": k, "label": v["label"]} for k, v in AREAS.items()]}
 
 
@@ -1432,6 +1446,10 @@ async def modes_post(request: Request):
     try:
         if "callout" in b:
             edwin.apply_settings({"agent_callout": bool(b["callout"])})
+        if "new_chat" in b:
+            if b["new_chat"] not in ("new", "reuse", "off"):
+                return {"ok": False, "error": "new_chat is new, reuse or off"}
+            edwin.apply_settings({"agent_new_chat": b["new_chat"]})
         if "modes" in b:
             return {"ok": True, "modes": edwin.modes.save_all(b["modes"] or [])}
         if "active" not in b:
@@ -1758,6 +1776,7 @@ async def ws(websocket: WebSocket):
             elif t == "session":
                 client.session_id = m.get("session") or "main"
                 _bind_agent_page(client.session_id)
+                _resume_thread_agent(client)
             elif t == "ping":
                 await websocket.send_text(json.dumps({"type": "pong"}))
     except WebSocketDisconnect:

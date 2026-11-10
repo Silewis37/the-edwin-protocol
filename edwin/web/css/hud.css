@@ -226,6 +226,11 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sessions-list button { width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 4px; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; }
 .sessions-list button:hover { color: var(--arc); }
 .sessions-list .when { color: var(--haze); font-size: 12.5px; white-space: nowrap; }
+/* chats an agent call-out opened ("Forge, …"): the agent's colour in front of the title */
+#session-title.agent-thread::before, .sessions-list .agent-thread > span:first-child::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; vertical-align: 1px;
+  background: var(--agent); box-shadow: 0 0 8px var(--agent); }
+#session-title.agent-thread { color: color-mix(in srgb, var(--agent) 55%, currentColor); }
 
 .login-card { text-align: center; display: flex; flex-direction: column; gap: 12px; width: min(380px, 100%); }
 .login-card h1 { margin: 0; font-size: 28px; font-variation-settings: "wdth" 120; letter-spacing: .08em; color: var(--arc); font-weight: 600; }
