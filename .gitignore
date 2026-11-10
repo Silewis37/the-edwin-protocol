@@ -8,3 +8,7 @@ dist/
 *.spec
 Edwin.exe
 scripts/edwin.ico
+
+# Python packaging leftovers (pip install -e .)
+*.egg-info/
+build/
