@@ -1,0 +1,31 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Edwin: set up this copy",
+      "detail": "Creates .venv, installs Edwin's packages, uses port 8751 and its own data folder (once, and after pulling new requirements)",
+      "type": "shell",
+      "windows": { "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\install.ps1 -Dev" },
+      "linux": { "command": "./scripts/install.sh --dev" },
+      "osx": { "command": "./scripts/install.sh --dev" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Edwin: run tests",
+      "type": "shell",
+      "windows": { "command": "Get-ChildItem tests\\test_*.py | ForEach-Object { Write-Host $_.Name; & .venv\\Scripts\\python.exe $_.FullName; if ($LASTEXITCODE) { Write-Host \"FAILED: $($_.Name)\" -ForegroundColor Red } }" },
+      "linux": { "command": "for t in tests/test_*.py; do .venv/bin/python \"$t\" || echo \"FAILED: $t\"; done" },
+      "osx": { "command": "for t in tests/test_*.py; do .venv/bin/python \"$t\" || echo \"FAILED: $t\"; done" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Edwin: check this install (doctor)",
+      "type": "shell",
+      "windows": { "command": ".venv\\Scripts\\python.exe -m edwin doctor" },
+      "linux": { "command": ".venv/bin/python -m edwin doctor" },
+      "osx": { "command": ".venv/bin/python -m edwin doctor" },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -41,6 +41,14 @@ then set its port back: `.venv\Scripts\python -m edwin settings set port 8751`. 
 phone line switched **off** in the dev copy (or use a separate test bot / number): two Edwins on one bot token or
 Twilio number fight over the messages.
 
+## Using VS Code
+
+If you cloned with VS Code, the code is there but nothing is installed yet. Once:
+**Terminal → Run Task… → "Edwin: set up this copy"** (creates `.venv`, installs everything, port 8751, own data).
+Then **F5** (Run and Debug → *Edwin (dev)*) starts it at http://localhost:8751 — breakpoints work, Shift+F5 stops it.
+Tasks also has **"Edwin: run tests"** and **"Edwin: check this install (doctor)"**. Install the *Python* extension
+if VS Code offers it.
+
 ## 3. Run it while you work
 
 From the dev folder:
