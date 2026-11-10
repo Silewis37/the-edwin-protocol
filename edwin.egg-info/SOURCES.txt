@@ -143,6 +143,7 @@ edwin/web/js/widgets_ui.js
 edwin/web/js/worklet.js
 tests/test_access.py
 tests/test_agent_channels.py
+tests/test_agent_new_chat.py
 tests/test_agents.py
 tests/test_apps.py
 tests/test_audio_plugin.py
