@@ -91,8 +91,23 @@ def _apply_zip(data: bytes) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _git(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True)
+def _git(*args: str, timeout: float = 120) -> subprocess.CompletedProcess:
+    """git in Edwin's folder. Never waits for a typed password (Edwin runs in the background, nobody would see the
+    prompt) — a sign-in problem fails at once and the updater falls back to GitHub Releases."""
+    import os
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    try:
+        return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, env=env,
+                              timeout=timeout, **({"creationflags": 0x08000000} if os.name == "nt" else {}))
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 1, "", "git timed out talking to GitHub")
+    except OSError as ex:
+        return subprocess.CompletedProcess(args, 1, "", str(ex))
+
+
+def _short(text: str, n: int = 200) -> str:
+    t = " ".join((text or "").split())
+    return t[-n:] or "no details"
 
 
 def link_git(url: str, branch: str = "main") -> str:
@@ -129,9 +144,17 @@ def fetch(source: str | None) -> str:
         return f"installed from {source}"
     if (ROOT / ".git").exists() and shutil.which("git"):
         fe = _git("fetch", "origin")
-        if fe.returncode != 0:
-            raise RuntimeError("Couldn't reach GitHub:\n" + fe.stderr.strip())
         branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
+        if fe.returncode != 0:
+            if branch != "main":
+                raise RuntimeError("Couldn't reach GitHub with git:\n" + fe.stderr.strip())
+            # git can't sign in / connect: install the latest release's code instead (the next git update, once
+            # git works again, simply lines the folder back up with main)
+            try:
+                return _fetch_release() + " — git couldn't reach GitHub, so the release download was used"
+            except Exception as ex:
+                raise RuntimeError(f"Couldn't reach GitHub with git:\n{_short(fe.stderr, 400)}\n\nThe release "
+                                   f"download didn't work either: {ex}") from None
         if branch != "main":
             return _update_dev(branch)
         # main is managed by Edwin's updater, so local edits to tracked files are replaced (data/ is untracked)
@@ -296,7 +319,12 @@ def check() -> dict:
         return _check_release(cur)
     fe = _git("fetch", "-q", "origin")
     if fe.returncode != 0:
-        return {"available": False, "current": cur, "error": "Couldn't reach GitHub: " + fe.stderr.strip()[-200:]}
+        # git couldn't sign in / connect (private repo, certificates, proxy…): ask GitHub Releases instead
+        rel = _check_release(cur)
+        if not rel.get("error"):
+            return {**rel, "via": "release (git couldn't reach GitHub: " + _short(fe.stderr) + ")"}
+        return {"available": False, "current": cur, "error": f"Couldn't reach GitHub with git ({_short(fe.stderr)}) "
+                f"or through releases ({rel['error']})"}
     branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
     remote = f"origin/{branch}"
     behind = _git("rev-list", "--count", f"HEAD..{remote}").stdout.strip()
