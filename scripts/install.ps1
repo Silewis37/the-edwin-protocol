@@ -43,12 +43,15 @@ $Py = Find-Python
 if (-not $Py) {
   Say "Python not found - installing Python 3.12 (this takes a minute)..." "Yellow"
   $ProgressPreference = "SilentlyContinue"
+  # Windows' own package manager (winget) installs the official Python. Edwin never downloads and runs
+  # installers itself — antivirus rightly treats that as suspicious.
   if (Get-Command winget -ErrorAction SilentlyContinue) {
     winget install -e --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
   } else {
-    $inst = "$env:TEMP\python-3.12-installer.exe"
-    Invoke-WebRequest "https://www.python.org/ftp/python/3.12.7/python-3.12.7-amd64.exe" -OutFile $inst
-    Start-Process $inst -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_launcher=1" -Wait
+    Say "Please install Python 3.12 first, then run this installer again:" "Yellow"
+    Say "  Microsoft Store: search 'Python 3.12' -> Get   (or python.org/downloads, tick 'Add python.exe to PATH')" "Yellow"
+    Start-Process "ms-windows-store://pdp/?productid=9NCVDN91XZQP"
+    exit 2
   }
   $env:Path = [Environment]::GetEnvironmentVariable("Path", "User") + ";" + [Environment]::GetEnvironmentVariable("Path", "Machine")
   $Py = Find-Python

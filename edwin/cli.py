@@ -581,6 +581,55 @@ def cmd_doctor(a) -> None:
     print()
 
 
+def cmd_stop(a) -> None:
+    """Stop Edwin processes that belong to this installation (its own .venv), never another copy's."""
+    import os
+    import psutil
+    root = Path(__file__).resolve().parent.parent
+    me = os.getpid()
+    mine = []
+    def inside(path: str) -> bool:
+        try:
+            return bool(path) and Path(path).resolve().is_relative_to(root)
+        except (OSError, ValueError):
+            return False
+    keep = {me, *(p.pid for p in psutil.Process(me).parents())}     # never this command or what started it
+    for pr in psutil.process_iter(["pid", "exe", "cmdline", "cwd"]):
+        try:
+            args = pr.info["cmdline"] or []
+            if pr.info["pid"] in keep or not args or "python" not in Path(args[0]).name.lower():
+                continue
+            if "-m" not in args or args[args.index("-m") + 1:args.index("-m") + 2] != ["edwin"]:
+                continue
+            # a Windows venv's pythonw.exe hands off to the main Python: match on the folder it runs in too
+            if inside(pr.info["exe"] or "") or inside(pr.info["cwd"] or ""):
+                for x in [pr, *pr.children(recursive=True)]:
+                    if x.pid not in keep and x not in mine:
+                        mine.append(x)
+        except psutil.Error:
+            continue
+    for x in mine:
+        try:
+            x.terminate()
+        except psutil.Error:
+            pass
+    _, alive = psutil.wait_procs(mine, timeout=8)
+    for pr in alive:
+        try:
+            pr.kill()
+        except psutil.Error:
+            pass
+    n = len(mine)
+    print(f"Stopped {n} Edwin process{'es' if n != 1 else ''}." if n else "Edwin wasn't running.")
+
+
+def cmd_autostart(a) -> None:
+    from .tray import _autostart_get, _autostart_set
+    if a.state in ("on", "off"):
+        _autostart_set(a.state == "on")
+    print("Starts at sign-in: " + ("yes" if _autostart_get() else "no"))
+
+
 def cmd_setup(a) -> None:
     from .setup_wizard import run
     run(mode=a.mode)
@@ -664,6 +713,11 @@ def main() -> None:
     sc.add_argument("--create", action="store_true", help="create the shortcuts if they're missing")
     sc.set_defaults(fn=cmd_shortcuts)
     sub.add_parser("doctor", help="check the installation").set_defaults(fn=cmd_doctor)
+    sub.add_parser("stop", help="stop this copy's running Edwin (used by the installer before updating)"
+                   ).set_defaults(fn=cmd_stop)
+    au = sub.add_parser("autostart", help="start Edwin when you sign in (Windows): edwin autostart on|off|status")
+    au.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")
+    au.set_defaults(fn=cmd_autostart)
     su = sub.add_parser("setup", help="guided configuration wizard")
     su.add_argument("--mode", choices=["desktop", "server", "sensor"])
     su.set_defaults(fn=cmd_setup)

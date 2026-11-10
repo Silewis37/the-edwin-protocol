@@ -17,7 +17,9 @@ echo "Building The E.D.W.I.N. Protocol $VERSION"
 # ── the program files (what git tracks, minus tests and docs) ──
 PAY="$WORK/payload"
 mkdir -p "$PAY"
-git ls-files -z --cached --others --exclude-standard | grep -zv -E '^(tests/|docs/|\.github/|packaging/|dist/)' \
+# (server-deployment files, examples and the Mac launcher aren't needed by the desktop apps)
+git ls-files -z --cached --others --exclude-standard \
+  | grep -zv -E '^(tests/|docs/|\.github/|packaging/|dist/|deploy/|examples/|Dockerfile$|docker-compose\.yml$|Install-Edwin\.command$)' \
   | xargs -0 -I{} sh -c 'mkdir -p "$1/$(dirname "$2")" && cp -p "$2" "$1/$2"' _ "$PAY" {}
 chmod +x "$PAY/install.sh" "$PAY/scripts/install.sh"
 
@@ -98,4 +100,9 @@ EOF
 cat "$WORK/payload.tgz" >> "$DIST/The-EDWIN-Protocol-Linux.run"
 chmod +x "$DIST/The-EDWIN-Protocol-Linux.run"
 echo "  ✔ dist/The-EDWIN-Protocol-Linux.run"
+
+# ── checksums, so a download can be checked against the release (Windows: Get-FileHash <file>) ──
+( cd "$DIST" && rm -f SHA256SUMS.txt && sha256sum The-EDWIN-Protocol-Setup.exe the-edwin-protocol_all.deb \
+    The-EDWIN-Protocol-Linux.run 2>/dev/null > SHA256SUMS.txt || true )
+echo "  ✔ dist/SHA256SUMS.txt"
 ls -lh "$DIST"

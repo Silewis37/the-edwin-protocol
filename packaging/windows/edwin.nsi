@@ -49,8 +49,10 @@ VIAddVersionKey "LegalCopyright" "Silewis37"
 !insertmacro MUI_LANGUAGE "English"
 
 Function StopEdwin
-  ; close a running Edwin from this folder so its files can be replaced
-  nsExec::Exec `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.CommandLine -like '*-m edwin*' -and $$_.ExecutablePath -like '$INSTDIR*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
+  ; close a running Edwin from this folder so its files can be replaced (Edwin's own "stop" command)
+  ${If} ${FileExists} "$INSTDIR\.venv\Scripts\python.exe"
+    nsExec::Exec `"$INSTDIR\.venv\Scripts\python.exe" -m edwin stop`
+  ${EndIf}
 FunctionEnd
 
 Section "Install"
@@ -58,7 +60,12 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}\*.*"
   DetailPrint "Setting up Python and Edwin's libraries (a few minutes the first time)..."
-  ExecWait `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\scripts\install.ps1" -Mode desktop -Quiet -NoShortcuts` $0
+  ; a visible window shows the progress; RemoteSigned runs this local script without lowering any other protection
+  ExecWait `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$INSTDIR\scripts\install.ps1" -Mode desktop -Quiet -NoShortcuts` $0
+  ${If} $0 == 2
+    MessageBox MB_ICONINFORMATION|MB_OK "Edwin needs Python 3.12, and this PC can't install it automatically.$\r$\n$\r$\nThe Microsoft Store has opened on Python 3.12: click Get, then run this installer again."
+    Abort
+  ${EndIf}
   ${If} $0 != 0
   ${OrIfNot} ${FileExists} "$INSTDIR\.venv\Scripts\pythonw.exe"
     MessageBox MB_ICONEXCLAMATION|MB_OK "Edwin's setup didn't finish (code $0). Check your internet connection and run this installer again.$\r$\n$\r$\nDetails: $INSTDIR\data\logs"
@@ -88,12 +95,14 @@ Function LaunchApp
 FunctionEnd
 
 Function AutoStart
-  nsExec::Exec `schtasks /Create /F /TN "Edwin" /TR "\"$INSTDIR\.venv\Scripts\pythonw.exe\" -m edwin tray" /SC ONLOGON`
+  nsExec::Exec `"$INSTDIR\.venv\Scripts\python.exe" -m edwin autostart on`
 FunctionEnd
 
 Section "Uninstall"
-  nsExec::Exec `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $$_.CommandLine -like '*-m edwin*' -and $$_.ExecutablePath -like '$INSTDIR*' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force }"`
-  nsExec::Exec `schtasks /Delete /F /TN "Edwin"`
+  ${If} ${FileExists} "$INSTDIR\.venv\Scripts\python.exe"
+    nsExec::Exec `"$INSTDIR\.venv\Scripts\python.exe" -m edwin autostart off`
+    nsExec::Exec `"$INSTDIR\.venv\Scripts\python.exe" -m edwin stop`
+  ${EndIf}
   Delete "$DESKTOP\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"
   Delete "$DESKTOP\Edwin.lnk"
