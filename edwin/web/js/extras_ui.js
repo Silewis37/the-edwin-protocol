@@ -89,6 +89,7 @@ export async function startLive(kind = "camera") {
   LV.timer = setInterval(send, every);
   toast("Live vision on", `Edwin can see your ${kind}. Just talk — no need to press anything.`);
 }
+export const liveOn = () => !!LV.stream;
 export function stopLive(quiet) {
   clearInterval(LV.timer); LV.timer = null;
   LV.stream?.getTracks().forEach((t) => t.stop()); LV.stream = null;

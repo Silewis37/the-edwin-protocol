@@ -76,7 +76,8 @@ export function showVerify(m, send) {
         status.textContent = "Sent. Edwin will confirm in a moment.";
         setTimeout(close, 1200);
       } catch (ex) {
-        status.textContent = `Camera unavailable (${ex.name || ex.message}). Use your PIN instead.`;
+        const [t, d] = cameraHelp(ex);
+        status.textContent = `${t}: ${d} Or use your PIN instead.`;
       }
     })();
   } else pinUI();
@@ -105,7 +106,33 @@ export async function grabFrames(video, n = 4, gap = 400) {
 }
 
 export async function openCamera() {
-  return navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+  if (!navigator.mediaDevices?.getUserMedia) {
+    const e = new Error("insecure"); e.name = "InsecureContext"; throw e;
+  }
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
+  } catch (ex) {
+    // some webcams can't do 640×480 "user-facing": take whatever the camera offers
+    if (ex.name === "OverconstrainedError" || ex.name === "ConstraintNotSatisfiedError")
+      return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    throw ex;
+  }
+}
+
+// What actually went wrong when the camera wouldn't open, and what to do about it.
+export function cameraHelp(ex) {
+  const name = ex?.name || "", msg = String(ex?.message || "");
+  if (name === "InsecureContext")
+    return ["Camera needs a secure address", `The camera only works when Edwin is opened at http://localhost:${location.port || 8750} on this computer, or at your https (Tailscale) address — not a 192.168… address.`];
+  if (name === "NotAllowedError" || name === "SecurityError" || name === "PermissionDeniedError")
+    return /system/i.test(msg)
+      ? ["Windows is blocking the camera", "Windows Settings → Privacy & security → Camera: turn on “Camera access” and “Let desktop apps access your camera”, then try again."]
+      : ["Camera blocked for Edwin", "Click the camera or lock icon at the left of the address bar (in Edwin's app window: the ⋯ menu → Site permissions) and set Camera to Allow, then try again."];
+  if (name === "NotReadableError" || name === "TrackStartError" || name === "AbortError")
+    return ["Camera is busy", "Windows wouldn't start the webcam — another app is probably using it (Teams, Zoom, Discord, OBS, the Camera app or another browser tab). Close it and try again. If nothing else is open, check Windows Settings → Privacy & security → Camera."];
+  if (name === "NotFoundError" || name === "DevicesNotFoundError")
+    return ["No camera found", "Windows doesn't see a webcam. Plug it in (or check it's enabled in Device Manager), then try again."];
+  return ["Camera unavailable", `${name || "Error"}: ${msg || "the camera didn't start"}.`];
 }
 
 export { toast };
