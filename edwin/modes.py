@@ -44,7 +44,7 @@ STYLES = {"coding": ("hex", "#5CF2B0", "#E6FFF4"), "business": ("gauge", "#FFB54
           "tutor": ("pulse", "#9BE15D", "#F0FFE0"), "fun mode": ("star", "#FF7AD9", "#FFE6F7"),
           "analyst": ("radar", "#00E5FF", "#E0FCFF"), "editor": ("minimal", "#F2E6C9", "#FFFFFF"),
           "coach": ("gauge", "#FF8A3D", "#FFE9D9")}
-ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "ask_agent", "memory_save", "memory_search", "memory_update",
+ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "ask_agent", "mission_start", "mission_list", "mission_control", "memory_save", "memory_search", "memory_update",
           "memory_forget", "notify", "standby", "conversation_clear", "hud_customize", "morning_brief",
           "background_task", "system_status"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")

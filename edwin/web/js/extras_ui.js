@@ -181,6 +181,11 @@ export async function automationsTab(el, st, H) {
     H.field("morning_brief", "Prepare a morning brief (calendar, weather, overnight email, texts and calls)", "bool"),
     H.field("brief_time", "Ready by (24 h)", "text", { placeholder: "06:30" }),
     H.field("automations_poll_minutes", "Check email and calendar every (minutes)", "number")),
+    h("h3", {}, "Forward to Edwin"),
+    h("p", { class: "tiny" }, "Drop or paste a screenshot, photo or text into the “Forward to Edwin” tile, share from your Android phone, or forward email to your Gmail address with +edwin (you+edwin@gmail.com). Edwin suggests the events, reminders, contacts and notes it finds."),
+    H.fields(
+      H.field("intake_email", "Check Gmail for mail sent to +edwin or labelled “Edwin”", "bool"),
+      H.field("intake_auto_add", "Add what Edwin finds automatically (otherwise each suggestion has an Add button)", "bool")),
     h("button", { class: "btn small", onclick: async () => { toast("Building your brief…"); await api("/api/brief", { method: "POST", body: { action: "refresh" } }); toast("Brief ready", "It's on the HUD."); } }, "Build today's brief now"),
     H.saveBar());
 }

@@ -10,6 +10,7 @@ import { showUpdating, resumeIfUpdating } from "./updating.js";
 import { startDashboard, dashboardNudge } from "./dashboard.js";
 import { initHud, openHudEditor, reloadHud, getHud, DEFAULT_QUICK } from "./hud_custom.js";
 import { loadModes, activeMode, switchMode, setAgentsState } from "./widgets_ui.js";
+import { initMissions, onEvent as missionsEvent } from "./missions_ui.js";
 import { initExtras, onEvent as extrasEvent, startLive, stopLive, liveActive, callExtras, callLine } from "./extras_ui.js";
 
 const LS = {
@@ -78,6 +79,7 @@ async function boot() {
   connect();
   startDashboard();
   initExtras(ctx);
+  initMissions(ctx);
   initHud(ctx);
   $("#btn-hud").onclick = () => openHudEditor();
   resumeIfUpdating();
@@ -171,6 +173,7 @@ function onEvent(m) {
     case "protocol": $("#caption").textContent = `${cap(m.name)} protocol engaged.`; break;
     case "usage": renderPower(m); break;
     case "brief": case "automations": extrasEvent(m); break;
+    case "missions": case "intake": missionsEvent(m); break;
     case "hud": reloadHud(); break;
     case "mode": case "modes": loadModes(); break;
     case "thread_opened": followThread(m.thread_id, m.ts); break;
@@ -842,6 +845,6 @@ function renderPersonas(meta = lastMeta) {
 
 document.addEventListener("edwin-mode", () => { if ($("#persona-select")) renderPersonas(); });
 
-const ctx = { get state() { return S.state; }, profile: () => S.profile || "", renderQuick: (l) => renderQuick(l), reactor, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); reloadHud(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
+const ctx = { get state() { return S.state; }, profile: () => S.profile || "", switchSession: (id) => switchSession(id), renderQuick: (l) => renderQuick(l), reactor, refresh: refreshState, api, mic, player, LS, send, micMode: () => S.micMode, setProfile: (p) => { S.profile = p; LS.set("profile", p); reloadHud(); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: p, computer: LS.get("computer", "") }); }, setComputer: (c) => { LS.set("computer", c); send({ type: "hello", session: S.session, voice_out: S.voiceOut, speak_typed: S.voiceOut, profile: S.profile, computer: c }); } };
 
 boot();

@@ -37,6 +37,7 @@ AREAS: dict[str, dict] = {
     "reminders": {"label": "Reminders & lists", "desc": "Their own reminders, shared lists and to-dos, trackers",
                   "tools": {"reminder_set", "schedule_list", "schedule_cancel", "task_schedule", "list_add", "list_remove",
                             "list_show", "list_clear", "todo_list", "todo_add", "todo_complete", "track_log",
+                            "mission_start", "mission_list", "mission_control",
                             "track_query", "track_list", "alert_set", "alert_list", "alert_delete", "automation_create",
                             "automation_list", "automation_delete", "automation_toggle"}},
     "contacts": {"label": "Their own contacts", "desc": "Their personal contact list (never anyone else's)",
