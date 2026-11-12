@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version%201.20-8fe3ff?style=for-the-badge" alt="version 1.20"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
+  <img src="https://img.shields.io/badge/version%201.21-8fe3ff?style=for-the-badge" alt="version 1.21"> <img src="https://img.shields.io/badge/Python%203.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+"> <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Mac%20%C2%B7%20Linux-0b2233?style=for-the-badge" alt="Windows · Mac · Linux"> <img src="https://img.shields.io/badge/Powered%20by%20Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Powered by Claude">
 </p>
 
 <p align="center">
@@ -77,6 +77,8 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 - **Local AI** with Ollama: run free and private on your own hardware, with Claude for the heavy lifting
 - Web search with sources, his own browser, Python, files, charts
 - **Modes & agents**: Coding (Forge), Business (Ledger), Research (Atlas), Home (Hearth) or your own, each with its own name, instructions, tools, AI and **reactor colour**. Your 3 most recent agents stand around the main reactor; tap one, or just call it: *"Forge, run the tests"*
+- **Missions board**: give Edwin a longer job (*"research heat pumps and give me a shortlist"*, *"go through this week's invoices and draft follow-ups"*) and he works on it in the background, step by step. Watch each step, answer his questions, steer him mid-way, pause, stop or open the conversation and take over. Risky actions still ask for your approval
+- **Forward to Edwin**: drop or paste a screenshot, photo or text into the HUD, share from your Android phone, or forward an email to *you+edwin@gmail.com*. Edwin finds the events, reminders, contacts and notes in it and adds each one with a tap (or automatically)
 - **Agents everywhere**: each agent has its **own app page** (`/agent/forge`, install it like its own app), and on **Discord one bot speaks as every agent**, each under its own name and icon (`Forge - …`, or give an agent its own channel). Agents hand work to each other, and none of it changes the agent active on your HUD
 - **Live vision**: keep your camera or screen open and just talk about what he sees
 - **Memory you can see**: edit or forget anything, tidied up every night

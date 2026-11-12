@@ -88,6 +88,8 @@ class Settings:
     morning_brief: bool = True                # prepare a brief overnight and show it on the HUD each morning
     brief_time: str = "06:30"                 # when it's ready (local time)
     automations_poll_minutes: int = 5         # how often email/calendar automations check for new events
+    intake_email: bool = True                 # forward to you+edwin@gmail.com (or label "Edwin") → suggestions
+    intake_auto_add: bool = False             # add what Edwin finds right away instead of suggesting it
     memory_nightly_merge: bool = True         # merge duplicate memories at 3 am
     # Security center
     encrypt_secrets: bool = True              # keep API keys, tokens and PINs encrypted in settings.json

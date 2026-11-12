@@ -897,3 +897,52 @@ body.no-agents .reactor-row.with-sides { gap: 20px; }
 .btn { white-space: nowrap; }
 .tile-widget .row { flex-wrap: wrap; }
 .thread-head h2 { flex: 1 1 100%; }
+
+/* ── 1.21: Missions board ── */
+.mis-list { display: grid; gap: 8px; }
+.mis-new { display: grid; gap: 8px; margin-bottom: 10px; }
+.mis-new select.field { width: auto; flex: 1 1 140px; }
+.mis-empty { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mis-card { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; display: grid; gap: 5px;
+  background: rgba(var(--ice-rgb), 0.03); min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.mis-card.s-wait { border-color: var(--warn, #ffb547); }
+.mis-card.s-done { opacity: 0.85; }
+.mis-top { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mis-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--read); }
+.mis-pill { font-size: 11px; letter-spacing: 0.06em; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line);
+  flex-shrink: 0; text-transform: uppercase; }
+.mis-pill.p-run { color: var(--ice); border-color: var(--ice); }
+.mis-pill.p-wait { color: var(--warn, #ffb547); border-color: var(--warn, #ffb547); }
+.mis-pill.p-done { color: var(--ok); border-color: var(--ok); }
+.mis-pill.p-fail, .mis-pill.p-stop { color: var(--alert); border-color: var(--alert); }
+.mis-bar { height: 3px; border-radius: 3px; background: rgba(var(--ice-rgb), 0.12); overflow: hidden; }
+.mis-bar i { display: block; height: 100%; background: var(--ice); transition: width 0.4s; }
+.mis-card.s-run .mis-bar i { box-shadow: 0 0 8px rgba(var(--ice-rgb), 0.8); }
+.mis-q { margin: 2px 0; color: var(--warn, #ffb547); font-size: 13.5px; }
+.mis-res { margin: 2px 0; font-size: 13px; color: var(--read); white-space: pre-wrap; }
+.mis-last { margin: 0; color: var(--haze); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mis-err { color: var(--alert); margin: 0; }
+.mis-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.mis-log { margin: 4px 0 0; padding-left: 18px; max-height: 220px; overflow-y: auto; font-size: 12.5px; color: var(--read);
+  display: grid; gap: 4px; }
+.mis-log li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mis-log li.k-question { color: var(--warn, #ffb547); }
+.mis-log li.k-error { color: var(--alert); }
+
+/* ── 1.21: Forward to Edwin ── */
+.intake-drop { display: grid; gap: 8px; border: 1px dashed rgba(var(--ice-rgb), 0.35); border-radius: 10px; padding: 8px; }
+.intake-drop.over { border-color: var(--ice); background: rgba(var(--ice-rgb), 0.08); }
+.intake-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.mis-list { grid-template-columns: minmax(0, 1fr); }
+.intake-list > *, .mis-list > *, .intake-items li > * { min-width: 0; }
+.intake-rec { border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; display: grid; gap: 6px; min-width: 0;
+  grid-template-columns: minmax(0, 1fr); }
+.intake-head { display: flex; align-items: center; gap: 6px; color: var(--haze); }
+.intake-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.intake-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.intake-items li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.intake-items li .txt { min-width: 0; overflow-wrap: anywhere; color: var(--read); }
+.intake-items li.st-added .txt { opacity: 0.7; }
+.intake-items li.st-dismissed { display: none; }
+.intake-items li small { color: var(--alert); }
+.intake-items .ok { color: var(--ok); }

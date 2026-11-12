@@ -73,8 +73,11 @@ class Hub:
         cid = uuid.uuid4().hex[:10]
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self._confirm_waiters[cid] = fut
-        await self.emit({"type": "confirm_request", "id": cid, "title": title, "detail": detail},
-                        session_id=session_id)
+        background = session_id.startswith("mission-")      # nobody has a mission's conversation open:
+        where = None if background else session_id          # ask on every open HUD
+        if background:
+            title = f"Mission #{session_id.split('-', 1)[1]}: {title}"
+        await self.emit({"type": "confirm_request", "id": cid, "title": title, "detail": detail}, session_id=where)
         hook = getattr(self, "confirm_hook", None)      # phone calls ask the question out loud too
         if hook:
             try:
@@ -87,7 +90,7 @@ class Hub:
             return False
         finally:
             self._confirm_waiters.pop(cid, None)
-            await self.emit({"type": "confirm_closed", "id": cid}, session_id=session_id)
+            await self.emit({"type": "confirm_closed", "id": cid}, session_id=where)
 
     def resolve_confirm(self, cid: str | None, approved: bool) -> bool:
         if cid is None:  # voice "yes"/"no" answers the newest pending request
@@ -105,5 +108,5 @@ class Hub:
         return len(self._confirm_waiters)
 
 
-GLOBAL_EVENTS = {"notification", "presence", "metrics", "jobs", "people", "status", "settings",
+GLOBAL_EVENTS = {"missions", "intake", "notification", "presence", "metrics", "jobs", "people", "status", "settings",
                  "usage", "alert", "greeting"}

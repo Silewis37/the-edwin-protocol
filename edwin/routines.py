@@ -534,6 +534,9 @@ class Routines:
                 if time.time() - self._last_poll >= max(1, int(self.s.automations_poll_minutes or 5)) * 60:
                     self._last_poll = time.time()
                     await self.poll_email()
+                    intake = getattr(self.edwin, "intake", None)
+                    if intake is not None:
+                        await intake.poll_email(force=True)
                     await self.poll_calendar()
                 now = self.edwin.now()
                 if self.s.memory_nightly_merge and now.hour == 3 and \

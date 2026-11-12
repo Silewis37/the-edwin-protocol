@@ -25,13 +25,16 @@ CHOICES = {
     "layout": {"classic", "mirror", "focus"}, "clock": {"auto", "12", "24"},
 }
 PANELS = {"panel-systems", "panel-presence", "panel-contacts", "panel-power", "panel-tracking", "panel-upcoming",
-          "tile-brief", "tile-monitor", "tile-timeline", "tile-memory", "tile-map", "tile-auto"}
+          "tile-brief", "tile-monitor", "tile-timeline", "tile-memory", "tile-map", "tile-auto", "tile-missions",
+          "tile-intake"}
 PANEL_WORDS = {"systems": "panel-systems", "presence": "panel-presence", "contacts": "panel-contacts",
                "power": "panel-power", "spend": "panel-power", "tracking": "panel-tracking", "metrics": "panel-tracking",
                "coming up": "panel-upcoming", "upcoming": "panel-upcoming", "brief": "tile-brief",
                "morning brief": "tile-brief", "monitor": "tile-monitor", "system monitor": "tile-monitor",
                "today": "tile-timeline", "timeline": "tile-timeline", "memory": "tile-memory", "activity": "tile-memory",
-               "map": "tile-map", "locations": "tile-map", "automations": "tile-auto"}
+               "map": "tile-map", "locations": "tile-map", "automations": "tile-auto", "missions": "tile-missions",
+               "missions board": "tile-missions", "intake": "tile-intake", "forward to edwin": "tile-intake",
+               "forward": "tile-intake"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 WID = re.compile(r"^w-[a-z]+(-\d{1,3})?$")
 

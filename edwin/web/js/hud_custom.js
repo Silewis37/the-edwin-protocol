@@ -33,7 +33,8 @@ export const PANELS = {
   rail: [["panel-systems", "Systems"], ["panel-presence", "Presence"], ["panel-contacts", "Contacts"], ["panel-power", "Power"],
     ["panel-tracking", "Tracking"], ["panel-upcoming", "Coming up"]],
   deck: [["tile-brief", "Morning brief"], ["tile-monitor", "System monitor"], ["tile-timeline", "Today"],
-    ["tile-memory", "Memory & activity"], ["tile-map", "Locations map"], ["tile-auto", "Automations"]],
+    ["tile-memory", "Memory & activity"], ["tile-map", "Locations map"], ["tile-auto", "Automations"],
+    ["tile-missions", "Missions"], ["tile-intake", "Forward to Edwin"]],
 };
 export const DEFAULTS = {
   theme: "arc", accent: THEMES.arc.accent, core: THEMES.arc.core, font: "saira", zoom: 1, density: "comfortable",

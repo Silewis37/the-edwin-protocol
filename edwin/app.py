@@ -100,6 +100,10 @@ class Edwin:
         from .modes import Modes
         self.modes = Modes(self)
         self.modes.seed()
+        from .missions import Missions
+        from .intake import Intake
+        self.missions = Missions(self)
+        self.intake = Intake(self)
         self.presence.on_transition.append(self._home_automations)
         self.hub.confirm_hook = self.phone.confirm_hook
         self.mcp = MCPManager(self)
@@ -115,6 +119,7 @@ class Edwin:
         self.discord.start()
         self.tunnel.start()
         self.routines.start()
+        self.missions.start()
         self.encrypt_old_secrets()
         asyncio.get_running_loop().call_later(4, lambda: asyncio.ensure_future(self.nodes.probe_auth(self.nodes.local_name)))
         asyncio.create_task(self.mcp.start())
@@ -442,7 +447,8 @@ class Edwin:
             extra.append(f"# Active mode: {pz['name']}{who}\n{pz.get('instructions', '')}\n(Say so if asked what "
                          "mode you're in. 'Switch to normal', another mode or another agent's name changes it.)")
         if self.modes.channel_agent(session_id) is not None:
-            where = "this Discord channel" if session_id.startswith("dc-") else "this agent's own app page"
+            where = ("this Discord channel" if session_id.startswith("dc-") else
+                     "a background mission" if session_id.startswith("mission-") else "this agent's own app page")
             team = ", ".join(f"{self.modes.label(m)} ({m['name'].lower()})" for m in self.modes.all()
                              if m is not pz and self.modes.label(m) != self.modes.label(pz))
             extra.append(f"# This conversation ({where}) is answered by {self.modes.label(pz)}. It's separate from the "

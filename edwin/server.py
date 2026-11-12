@@ -192,7 +192,12 @@ async def agent_info(slug: str, request: Request):
 async def manifest():
     return JSONResponse({"name": edwin.settings.assistant_name, "short_name": edwin.settings.assistant_name,
                          "start_url": "/", "display": "standalone", "background_color": "#02060c",
-                         "theme_color": "#02060c", "icons": [{"src": "/static/edwin.png", "sizes": "512x512", "type": "image/png"}]})
+                         "theme_color": "#02060c", "icons": [{"src": "/static/edwin.png", "sizes": "512x512", "type": "image/png"}],
+                         # Android: "Share → Edwin" sends a photo/screenshot/text straight to Forward to Edwin
+                         "share_target": {"action": "/api/intake/share", "method": "POST",
+                                          "enctype": "multipart/form-data",
+                                          "params": {"title": "title", "text": "text", "url": "url",
+                                                     "files": [{"name": "files", "accept": ["image/*"]}]}}})
 
 
 app.mount("/static", StaticFiles(directory=str(WEB)), name="static")
@@ -1359,6 +1364,120 @@ async def memory_delete(mid: int, request: Request):
 
 
 # ── automations & morning brief ─────────────────────────────────────
+# ── Missions board ──────────────────────────────────────────────────
+@app.get("/api/missions")
+async def missions_list(request: Request):
+    authed(request)
+    M = edwin.missions
+    return {"missions": [M.public(m) for m in M.list(None, everyone=True, limit=30)],
+            "agents": [edwin.settings.assistant_name] + [edwin.modes.label(m) for m in edwin.modes.all()]}
+
+
+@app.post("/api/missions")
+async def missions_create(request: Request):
+    authed(request)
+    b = await request.json()
+    person = edwin.people.resolve_typed(b.get("person") or None)
+    try:
+        m = edwin.missions.create(person, b.get("goal", ""), b.get("title", ""), b.get("agent", ""),
+                                  int(b.get("max_steps") or 12))
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True, "mission": edwin.missions.public(m)}
+
+
+@app.post("/api/missions/{mid}")
+async def missions_action(mid: int, request: Request):
+    authed(request)
+    b = await request.json()
+    M = edwin.missions
+    act = b.get("action")
+    try:
+        if act == "pause":
+            m = M.pause(mid)
+        elif act == "resume":
+            m = M.resume(mid)
+        elif act == "stop":
+            m = M.stop(mid)
+        elif act in ("steer", "answer"):
+            m = M.steer(mid, b.get("note", ""), b.get("person") or edwin.people.owner().name)
+        elif act == "delete":
+            M.delete(mid)
+            return {"ok": True}
+        else:
+            return {"ok": False, "error": "Unknown action."}
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True, "mission": M.public(m) if m else None}
+
+
+# ── Forward to Edwin (intake) ──────────────────────────────────────
+async def _intake_from_form(request: Request, source: str) -> dict:
+    form = await request.form()
+    texts = [str(form.get(k) or "") for k in ("text", "title", "url")]
+    images = []
+    for key in ("file", "files", "image", "images"):
+        for f in form.getlist(key):
+            if hasattr(f, "read") and (getattr(f, "content_type", "") or "").startswith("image/"):
+                images.append((f.content_type, await f.read()))
+    person = edwin.people.resolve_typed(form.get("person") or None)
+    return await edwin.intake.process(person, "\n".join(t for t in texts if t.strip()), images, source=source)
+
+
+@app.get("/api/intake")
+async def intake_list(request: Request):
+    authed(request)
+    from .intake import _plus
+    return {"items": edwin.intake.list(None, everyone=True, limit=15),
+            "email": [_plus(a["email"]) for a in edwin.oauth.accounts("google") if a.get("email")],
+            "auto_add": edwin.settings.intake_auto_add, "email_on": edwin.settings.intake_email,
+            "google": bool(getattr(edwin, "google", None) and edwin.google.connected())}
+
+
+@app.post("/api/intake")
+async def intake_new(request: Request):
+    authed(request)
+    try:
+        if "multipart" in request.headers.get("content-type", ""):
+            rec = await _intake_from_form(request, "hud")
+        else:
+            b = await request.json()
+            rec = await edwin.intake.process(edwin.people.resolve_typed(b.get("person") or None), b.get("text", ""),
+                                             source="hud")
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": rec["status"] != "failed", "item": rec, "error": rec.get("error") or ""}
+
+
+@app.post("/api/intake/share")
+async def intake_share(request: Request):
+    """Android share sheet → Edwin (Web Share Target in the HUD app's manifest)."""
+    authed(request)
+    try:
+        await _intake_from_form(request, "share")
+    except ValueError:
+        pass
+    return RedirectResponse("/?intake=1", status_code=303)
+
+
+@app.post("/api/intake/{iid}")
+async def intake_action(iid: int, request: Request):
+    authed(request)
+    b = await request.json()
+    person = edwin.people.resolve_typed(b.get("person") or None)
+    idx = b.get("index")
+    try:
+        if b.get("action") == "add":
+            rec = await edwin.intake.apply(iid, None if idx is None else int(idx), person)
+        elif b.get("action") == "dismiss":
+            rec = edwin.intake.dismiss(iid, None if idx is None else int(idx))
+        else:
+            return {"ok": False, "error": "Unknown action."}
+    except (ValueError, IndexError) as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True, "item": rec}
+
+
 @app.get("/api/automations")
 async def automations_list(request: Request):
     authed(request)
