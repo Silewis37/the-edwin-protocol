@@ -30,7 +30,11 @@ CODE_ITEMS = ["edwin", "scripts", "tests", "deploy", "requirements.txt", "pyproj
 
 
 def say(msg: str) -> None:
-    print(msg, flush=True)
+    """One line for the update log. Never raises: a character the log can't hold is replaced, not fatal."""
+    try:
+        print(msg, flush=True)
+    except UnicodeEncodeError:
+        print(msg.encode("ascii", "replace").decode(), flush=True)
 
 
 # Progress markers read by the HUD's "Edwin is updating" screen (GET /api/update/status).
@@ -40,7 +44,7 @@ STEPS = [("backup", "Backing up the current version"), ("fetch", "Downloading th
 
 
 def step(key: str) -> None:
-    print(f"@@STEP {key}", flush=True)
+    say(f"@@STEP {key}")
 
 
 def backups_dir() -> Path:
@@ -255,9 +259,11 @@ def update(source: str | None = None, restart: bool = True) -> str:
     from .config import get_settings
     source = source or get_settings().update_source or None
     old = __version__
+    say(f"@@PID {os.getpid()}")
     try:
         step("backup")
         b = backup()
+        say(f"@@BACKUP {b}")
         say(f"Backed up the current version to {b}")
         step("fetch")
         try:
@@ -268,9 +274,9 @@ def update(source: str | None = None, restart: bool = True) -> str:
         reinstall()
         new = _read_version()
         msg = f"Edwin {old} → {new} ({what})."
-        print(f"@@DONE {new}", flush=True)
+        say(f"@@DONE {new}")
     except Exception as ex:
-        print(f"@@FAIL {(str(ex).splitlines()[0].rstrip(':') + '.') if str(ex) else type(ex).__name__}", flush=True)
+        say(f"@@FAIL {(str(ex).splitlines()[0].rstrip(':') + '.') if str(ex) else type(ex).__name__}")
         raise
     if restart:
         step("restart")
@@ -282,13 +288,14 @@ def rollback() -> str:
     zips = sorted(backups_dir().glob("edwin-*.zip"))
     if not zips:
         raise RuntimeError("No backups found.")
+    say(f"@@PID {os.getpid()}")
     try:
         step("fetch")
         _apply_zip_from_backup(zips[-1])
         reinstall()
-        print(f"@@DONE {_read_version()}", flush=True)
+        say(f"@@DONE {_read_version()}")
     except Exception as ex:
-        print(f"@@FAIL {ex}", flush=True)
+        say(f"@@FAIL {ex}")
         raise
     step("restart")
     return f"Restored {zips[-1].name}. " + restart_service()
@@ -446,8 +453,8 @@ def status(log_path: Path) -> dict:
     import time
     if not log_path.exists():
         return {"running": False, "steps": [], "started": 0}
-    txt = log_path.read_text(errors="replace")
-    seen, done_v, fail = [], None, None
+    txt = log_path.read_text(encoding="utf-8", errors="replace")
+    seen, done_v, fail, pid = [], None, None, 0
     for line in txt.splitlines():
         if line.startswith("@@STEP "):
             seen.append(line[7:].strip())
@@ -455,6 +462,12 @@ def status(log_path: Path) -> dict:
             done_v = line[7:].strip()
         elif line.startswith("@@FAIL "):
             fail = line[7:].strip()
+        elif line.startswith("@@PID "):
+            pid = int(line[6:].strip() or 0)
+    if seen and not fail and not done_v and seen[-1] != "restart" and pid and not _alive(pid) \
+            and time.time() - log_path.stat().st_mtime > 5:
+        # the updater exited without saying how it went (it crashed, or was closed): never leave the screen stuck
+        fail = "The update stopped unexpectedly. Your current version is still installed."
     cur = seen[-1] if seen else ""
     steps = []
     for key, label in STEPS:
@@ -469,19 +482,66 @@ def status(log_path: Path) -> dict:
         steps.append({"key": key, "label": label, "state": state})
     age = time.time() - log_path.stat().st_mtime
     running = bool(seen) and not fail and cur != "restart" and age < 900
+    can_cancel = running and cur in ("backup", "fetch", "libs", "plugins", "engine", "icons")
     tail = "\n".join(l for l in txt.splitlines() if not l.startswith("@@"))[-1500:]
     return {"running": running, "steps": steps, "current": cur, "done": bool(done_v), "new_version": done_v,
-            "failed": bool(fail), "error": fail, "restarting": cur == "restart", "log": tail,
+            "failed": bool(fail), "error": fail, "restarting": cur == "restart", "log": tail, "can_cancel": can_cancel,
             "started": log_path.stat().st_ctime, "age": age}
+
+
+def _alive(pid: int) -> bool:
+    try:
+        import psutil
+        return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except Exception:
+        return True                      # can't tell: don't call it stopped
+
+
+def cancel(log_path: Path) -> str:
+    """Stop a running update. If it got past the backup, put the backed-up version back, so Edwin is exactly as
+    before. (Once it's restarting, the new version is already in place and it's too late to cancel.)"""
+    st = status(log_path)
+    if not st["running"]:
+        return "No update is running."
+    if st["current"] == "restart":
+        return "Too late to cancel: the new version is installed and Edwin is restarting."
+    txt = log_path.read_text(encoding="utf-8", errors="replace")
+    pid = next((int(ln[6:]) for ln in txt.splitlines() if ln.startswith("@@PID ") and ln[6:].strip().isdigit()), 0)
+    backup_zip = next((ln[9:].strip() for ln in reversed(txt.splitlines()) if ln.startswith("@@BACKUP ")), "")
+    if pid:
+        try:
+            import psutil
+            proc = psutil.Process(pid)
+            for p in [*proc.children(recursive=True), proc]:     # pip and friends first, then the updater
+                try:
+                    p.kill()
+                except psutil.Error:
+                    pass
+            psutil.wait_procs([proc], timeout=10)
+        except Exception:
+            pass
+    changed = st["current"] not in ("backup",)
+    if changed and backup_zip and Path(backup_zip).exists():
+        try:
+            _apply_zip_from_backup(Path(backup_zip))
+            note = f"Cancelled — put back the version you had ({Path(backup_zip).name})."
+        except Exception as ex:
+            note = f"Cancelled, but restoring the backup failed ({ex}). Use Settings → Plugins & updates → Roll back."
+    else:
+        note = "Cancelled — nothing was changed."
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(f"{note}\n@@FAIL {note}\n")
+    return note
 
 
 def start_background(args: list[str], log_path: Path, hub=None) -> None:
     """Run `edwin update …` detached (it outlives Edwin's restart) and tell open HUDs to show the update screen."""
-    from . import __version__, netssl
-    with open(log_path, "w") as f:
+    from . import __version__
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}   # → ✔ … in messages can't crash it
+    with open(log_path, "w", encoding="utf-8") as f:
         f.write("@@STEP backup\n")   # so the screen shows progress at once
         f.flush()
-        subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT, cwd=str(ROOT), **detached())
+        subprocess.Popen(args, stdout=f, stderr=subprocess.STDOUT, cwd=str(ROOT), env=env, **detached())
     if hub is not None:
         try:
             hub.broadcast_nowait({"type": "update", "phase": "started", "from": __version__})

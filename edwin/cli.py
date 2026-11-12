@@ -636,7 +636,18 @@ def cmd_setup(a) -> None:
     run(mode=a.mode)
 
 
+def _utf8_output() -> None:
+    """Windows consoles and redirected logs default to an old code page that can't hold → ✔ … — printing one used
+    to crash whatever was running (an update failed while writing its own error). Use UTF-8, never crash."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
 def main() -> None:
+    _utf8_output()
     p = argparse.ArgumentParser(prog="edwin", description="Edwin — your personal J.A.R.V.I.S.")
     sub = p.add_subparsers(dest="cmd")
     sp = sub.add_parser("serve", help="start Edwin (default)")

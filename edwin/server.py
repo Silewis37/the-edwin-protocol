@@ -1089,8 +1089,12 @@ async def update_start(request: Request):
         f = form.get("file")
         if not f or not f.filename.endswith(".zip"):
             return {"ok": False, "error": "Choose the New-Edwin .zip file."}
+        data = await f.read()
+        problem = _update_zip_problem(data)
+        if problem:
+            return {"ok": False, "error": problem}
         dest = edwin.settings.data_path / "incoming-update.zip"
-        dest.write_bytes(await f.read())
+        dest.write_bytes(data)
         args += ["--zip", str(dest)]
     else:
         try:
@@ -1104,6 +1108,31 @@ async def update_start(request: Request):
     from .updater import start_background
     start_background(args, edwin.settings.data_path / "update.log", edwin.hub)
     return {"ok": True, "from": __version__, "message": "Update started — Edwin backs up, installs, then restarts."}
+
+
+def _update_zip_problem(data: bytes) -> str:
+    """Check an uploaded zip before starting, so a wrong file never starts (and fails) an update."""
+    import io
+    import zipfile
+    try:
+        names = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    except zipfile.BadZipFile:
+        return "That file isn't a working .zip."
+    if any(n == "edwin/__init__.py" or n.endswith("/edwin/__init__.py") for n in names):
+        return ""
+    if len(names) <= 3 and any(n.lower().endswith("readme.md") for n in names):
+        return ("That's GitHub's automatic “Source code (zip)” from the releases page — it only holds the README. "
+                "From the same release, download The-EDWIN-Protocol-Update.zip and upload that instead.")
+    return "That zip isn't an Edwin update (there's no edwin folder in it). Use The-EDWIN-Protocol-Update.zip."
+
+
+@app.post("/api/update/cancel")
+async def update_cancel(request: Request):
+    """Stop a running update; if files were already changed, the backed-up version is put back."""
+    authed(request)
+    from .updater import cancel
+    note = await asyncio.to_thread(cancel, edwin.settings.data_path / "update.log")
+    return {"ok": True, "message": note}
 
 
 @app.get("/api/update/status")

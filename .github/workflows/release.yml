@@ -52,6 +52,7 @@ jobs:
           fi
           # links to private pull requests mean nothing to the public: keep their titles, drop the links
           sed -E 's# by @[A-Za-z0-9-]+ in https://github.com/[^ ]+##; s#\*\*Full Changelog\*\*.*##' "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/public.md"
+          printf '\n\n> Updating by hand? Use **The-EDWIN-Protocol-Update.zip** (Settings → Plugins & updates). GitHub adds "Source code" downloads to every release automatically; here they only contain the README.\n' >> "$RUNNER_TEMP/public.md"
           gh release view "$TAG" -R "$PUBLIC" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC" --draft \
             --title "The E.D.W.I.N. Protocol $V" --notes-file "$RUNNER_TEMP/public.md"
           gh release upload "$TAG" dist/* -R "$PUBLIC" --clobber

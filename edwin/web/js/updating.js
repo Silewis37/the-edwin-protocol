@@ -29,6 +29,27 @@ export function showUpdating({ from = "" } = {}) {
   const clock = h("span", { class: "upd-clock" }, "0:00");
   const logPre = h("pre", { class: "upd-log" }, "");
   const actions = h("div", { class: "upd-actions" });
+  // Cancel: stops the update; if files were already changed, Edwin puts the backed-up version back.
+  let armed = false;
+  const cancelBtn = h("button", { class: "btn", type: "button", onclick: async () => {
+    if (!armed) {                                     // a second click confirms (a stray click can't cancel)
+      armed = true;
+      cancelBtn.textContent = "Click again to cancel the update";
+      setTimeout(() => { if (armed && !stopped) { armed = false; cancelBtn.textContent = "Cancel update"; } }, 5000);
+      return;
+    }
+    cancelBtn.disabled = true;
+    cancelBtn.textContent = "Cancelling…";
+    try {
+      const r = await api("/api/update/cancel", { method: "POST", body: {} });
+      cancelBtn.remove();
+      fail(r.message || "Cancelled.");
+      title.textContent = "Update cancelled";
+    } catch (e) {
+      cancelBtn.disabled = false; armed = false; cancelBtn.textContent = "Cancel update";
+    }
+  } }, "Cancel update");
+  actions.append(cancelBtn);
   const box = h("div", { class: "upd-box", role: "status", "aria-live": "polite" },
     h("div", { class: "upd-core" }, h("div", { class: "upd-ring" }), h("div", { class: "upd-ring r2" }), h("div", { class: "upd-dot" }),
       h("div", { class: "upd-check", html: '<svg viewBox="0 0 96 96" aria-hidden="true"><circle class="c" cx="48" cy="48" r="40"/><path class="k" d="M30 49 l12 12 l24 -26"/></svg>' })),
@@ -58,6 +79,7 @@ export function showUpdating({ from = "" } = {}) {
 
   const fail = (msg) => {
     stopped = true;
+    cancelBtn.remove();
     el.classList.add("failed");
     title.textContent = "The update didn't finish";
     sub.textContent = (msg || "Something went wrong.") + " Your current version is still installed and your data is untouched.";
@@ -94,7 +116,8 @@ export function showUpdating({ from = "" } = {}) {
         if (s.log) logPre.textContent = s.log;
         if (s.failed) return fail(s.error);
         if (s.current) setStep(s.current, "active");
-        if (s.restarting || (s.done && !s.running)) { phase = "offline"; setStep("restart", "active"); sub.textContent = "Restarting with the new version…"; }
+        cancelBtn.hidden = !s.can_cancel && !armed;
+        if (s.restarting || (s.done && !s.running)) { phase = "offline"; cancelBtn.remove(); setStep("restart", "active"); sub.textContent = "Restarting with the new version…"; }
       } catch {
         phase = "offline";       // server went down: it's restarting
         setStep("restart", "active");

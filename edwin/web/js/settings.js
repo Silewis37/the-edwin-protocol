@@ -1358,12 +1358,13 @@ async function updates(el, st) {
   const start = async (body) => {
     const r = await api("/api/update", { method: "POST", body });
     status.textContent = r.message || r.error || "";
+    if (r.error) status.style.color = "var(--alert)"; else status.style.color = "";
     if (r.ok) showUpdating({ from: r.from || d.version });
   };
   el.append(h("h3", {}, "Update Edwin"),
     h("p", {}, "Choose whichever is easiest:"),
     h("ol", { class: "steps" },
-      h("li", {}, "Upload a newer New-Edwin.zip here: ", file, " ", h("button", { class: "btn small primary", onclick: () => { if (!file.files[0]) return toast("Choose the .zip first"); const fd = new FormData(); fd.append("file", file.files[0]); start(fd); } }, "Install update")),
+      h("li", {}, "Upload The-EDWIN-Protocol-Update.zip (from a release's downloads — not “Source code”): ", file, " ", h("button", { class: "btn small primary", onclick: () => { if (!file.files[0]) return toast("Choose the .zip first"); const fd = new FormData(); fd.append("file", file.files[0]); start(fd); } }, "Install update")),
       h("li", {}, "Or from a link to a .zip: ", url, " ", h("button", { class: "btn small", onclick: () => { if (!url.value.trim()) return; api("/api/settings", { method: "POST", body: { update_source: url.value.trim() } }); start({ url: url.value.trim() }); } }, "Update from link")),
       d.git ? h("li", {}, "Or pull the latest from your git repository: ", h("button", { class: "btn small", onclick: () => start({}) }, "Update from git")) : null,
       h("li", {}, "Or by voice: “Edwin, update yourself.” — or on the Edwin machine: ", h("code", {}, "edwin update --zip New-Edwin.zip"))),
