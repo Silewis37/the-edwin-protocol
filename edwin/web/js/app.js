@@ -569,6 +569,7 @@ async function refreshState() {
   try { S.state = await api("/api/state"); } catch (e) { if (e.status === 401) return showLogin(); return; }
   const st = S.state;
   applyBrand(st.settings);
+  if (st.version) $("#brand-version").textContent = `v${st.version}`;
   if (st.settings.local_mode === "local" && st.settings.local_model) $("#chip-model").textContent = `Local · ${st.settings.local_model}`;
   else $("#chip-model").textContent = st.settings.model.replace("claude-", "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (c) => c.toUpperCase());
   $("#chip-privacy").hidden = !st.privacy;
