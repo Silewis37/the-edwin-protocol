@@ -34,10 +34,10 @@
 
 | Windows 10 / 11 | Ubuntu · Debian · Mint · Pop!_OS | Any Linux |
 |:---:|:---:|:---:|
-| **[The-EDWIN-Protocol-Setup.exe](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Setup.exe)** | **[the-edwin-protocol_all.deb](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/the-edwin-protocol_all.deb)** | **[The-EDWIN-Protocol-Linux.run](https://github.com/Silewis37/the-edwin-protocol/releases/latest/download/The-EDWIN-Protocol-Linux.run)** |
+| **[The-EDWIN-Protocol-Setup.exe](https://github.com/Silewis37/the-edwin-protocol-releases/releases/latest/download/The-EDWIN-Protocol-Setup.exe)** | **[the-edwin-protocol_all.deb](https://github.com/Silewis37/the-edwin-protocol-releases/releases/latest/download/the-edwin-protocol_all.deb)** | **[The-EDWIN-Protocol-Linux.run](https://github.com/Silewis37/the-edwin-protocol-releases/releases/latest/download/The-EDWIN-Protocol-Linux.run)** |
 | Double-click it and follow the steps | Double-click it (or `sudo apt install ./the-edwin-protocol_all.deb`), then open it from your apps | `chmod +x` it, then run it |
 
-Every installer gets Python and Edwin's libraries for you (a few minutes, needs internet), adds **The E.D.W.I.N. Protocol** to your Start menu or apps, and opens it. Running a newer installer later updates Edwin and keeps your settings, memories and passwords. All versions: **[Releases](https://github.com/Silewis37/the-edwin-protocol/releases)**.
+Every installer gets Python and Edwin's libraries for you (a few minutes, needs internet), adds **The E.D.W.I.N. Protocol** to your Start menu or apps, and opens it. Running a newer installer later updates Edwin and keeps your settings, memories and passwords. All versions: **[Releases](https://github.com/Silewis37/the-edwin-protocol-releases/releases)**.
 
 **From the source code instead:** Windows: double-click **`Install-Edwin.bat`** · Mac: right-click **`Install-Edwin.command`** → Open · Linux / server: `./install.sh`. Full walkthrough: **[INSTALL.md](INSTALL.md)**.
 

@@ -3,6 +3,7 @@
 #   The-EDWIN-Protocol-Setup.exe     Windows 10/11 installer (NSIS; built here on Linux with makensis)
 #   the-edwin-protocol_all.deb       Ubuntu / Debian / Mint / Pop!_OS (double-click to install)
 #   The-EDWIN-Protocol-Linux.run     any Linux (chmod +x, then run)
+#   The-EDWIN-Protocol-Update.zip    what installed copies download to update themselves
 # Needs: git, makensis (apt install nsis), dpkg-deb. GitHub Actions runs this on every version tag.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -101,8 +102,22 @@ cat "$WORK/payload.tgz" >> "$DIST/The-EDWIN-Protocol-Linux.run"
 chmod +x "$DIST/The-EDWIN-Protocol-Linux.run"
 echo "  ✔ dist/The-EDWIN-Protocol-Linux.run"
 
+# ── the update package: the whole program at this version, which installed copies download to update themselves
+#    (from the public releases repository, so no GitHub sign-in is needed) ──
+#    Same files as the installers (no tests, packaging or development files).
+python3 - "$PAY" "$DIST/The-EDWIN-Protocol-Update.zip" "the-edwin-protocol-$VERSION" <<'PY'
+import os, sys, zipfile
+src, out, top = sys.argv[1:4]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    for d, _, files in os.walk(src):
+        for f in sorted(files):
+            full = os.path.join(d, f)
+            z.write(full, os.path.join(top, os.path.relpath(full, src)))
+PY
+echo "  ✔ dist/The-EDWIN-Protocol-Update.zip"
+
 # ── checksums, so a download can be checked against the release (Windows: Get-FileHash <file>) ──
 ( cd "$DIST" && rm -f SHA256SUMS.txt && sha256sum The-EDWIN-Protocol-Setup.exe the-edwin-protocol_all.deb \
-    The-EDWIN-Protocol-Linux.run 2>/dev/null > SHA256SUMS.txt || true )
+    The-EDWIN-Protocol-Linux.run The-EDWIN-Protocol-Update.zip 2>/dev/null > SHA256SUMS.txt || true )
 echo "  ✔ dist/SHA256SUMS.txt"
 ls -lh "$DIST"
