@@ -13,7 +13,7 @@ Follow this every time you ship. It keeps two promises:
 
 | Install | Updates from | Notices it |
 |---|---|---|
-| **Setup.exe, .deb, .run, or a downloaded zip** | The **Latest GitHub Release**. Because the repository is private, these copies need a GitHub token with read access to `the-edwin-protocol` in **Settings → Integrations → GitHub**. | Weekly alert (Friday 10:00 by default), or **Settings → Plugins & updates → Check for updates now** |
+| **Setup.exe, .deb, .run, or a downloaded zip** | The **Latest release in the public repository [the-edwin-protocol-releases](https://github.com/Silewis37/the-edwin-protocol-releases/releases)**, with no sign-in needed (it downloads `The-EDWIN-Protocol-Update.zip`). If that can't be reached, they fall back to the private repository, which needs a GitHub token in **Settings → Integrations → GitHub**. | Weekly alert (Friday 10:00 by default), or **Settings → Plugins & updates → Check for updates now** |
 | **A git clone on `main`** | Commits on `main` | Same |
 | **Your Dev copy** (`development`) | Commits on `development`; it never overwrites your own changes | Same |
 | **New users** | Download the **Latest** release's installer | — |
@@ -21,9 +21,17 @@ Follow this every time you ship. It keeps two promises:
 So a merge into `main` only reaches installer users once a **new release** exists. A new release is only built
 when the **version number goes up**.
 
-> **Private repo:** only people with access to the repository can download the installers or update. If you want
-> other people to install Edwin, make the repository (or a separate releases repository) public first. Until then,
-> each person also needs their own GitHub token in Settings → Integrations → GitHub so their copy can update.
+> **Public releases, private code:** every release is copied automatically to the public repository
+> **the-edwin-protocol-releases** (installers and the update package only, no commit history). New users download
+> from there and installed copies update from there with no GitHub sign-in. The code repository stays private, but
+> remember that the installers and update package contain Edwin's program files, so anyone who downloads them can
+> read the code. Never put secrets in the code; they belong in `data/`, which is never included.
+>
+> **One-time setup for the automatic copy:** create a fine-grained token (GitHub → Settings → Developer settings →
+> Fine-grained tokens → Generate new token, Repository access: *Only select repositories* → the-edwin-protocol-releases,
+> Permissions → *Contents: Read and write*), then add it to **the-edwin-protocol → Settings → Secrets and variables →
+> Actions → New repository secret**, named **`RELEASES_TOKEN`**. When the token expires, the build shows a warning
+> and skips the public copy: make a new token and replace the secret.
 
 ## The four rules
 
@@ -90,9 +98,14 @@ when the **version number goes up**.
 
 - [ ] Open **Actions → Build apps**. The run for your merge should be green (about 1–2 minutes). If it's red, see
   *If something goes wrong*.
-- [ ] Open **Releases**. **vX.Y.Z** should be marked **Latest** and have **4 files**:
-  `The-EDWIN-Protocol-Setup.exe`, `the-edwin-protocol_all.deb`, `The-EDWIN-Protocol-Linux.run` and
-  `SHA256SUMS.txt`. It stays a draft, invisible to users, until every file is uploaded.
+- [ ] Open **Releases**. **vX.Y.Z** should be marked **Latest** and have **5 files**:
+  `The-EDWIN-Protocol-Setup.exe`, `the-edwin-protocol_all.deb`, `The-EDWIN-Protocol-Linux.run`,
+  `The-EDWIN-Protocol-Update.zip` and `SHA256SUMS.txt`. It stays a draft, invisible to users, until every file is
+  uploaded.
+- [ ] Open **github.com/Silewis37/the-edwin-protocol-releases/releases**. The same **vX.Y.Z** should be there
+  as **Latest**, with the same 5 files. This is what new users download and installed copies update from. If it's
+  missing, the build's last step ("Publish to the public releases repository") shows why, usually a missing or
+  expired `RELEASES_TOKEN`.
 - [ ] Download `The-EDWIN-Protocol-Setup.exe` and check that Windows Defender accepts it and it installs. To test
   a clean install without touching your PC, use Windows Sandbox (Windows Pro: "Turn Windows features on or off →
   Windows Sandbox").

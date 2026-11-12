@@ -1,6 +1,12 @@
-# Builds the Windows installer, the .deb and the Linux .run whenever the version number changes on main (or a v* tag
-# is pushed) and attaches them to the GitHub Release for that version (created if needed). Also runnable by hand
-# from the Actions tab.
+# Builds the Windows installer, the .deb, the Linux .run and the update package whenever the version number changes on
+# main (or a v* tag is pushed) and attaches them to the GitHub Release for that version (created if needed). Then it
+# copies that release to the PUBLIC repository Silewis37/the-edwin-protocol-releases, where new users download Edwin
+# and installed copies update without signing in to GitHub (the code itself stays private). Also runnable by hand
+# from the Actions tab (e.g. to re-publish a version).
+#
+# The copy needs one repository secret here: RELEASES_TOKEN — a fine-grained GitHub token with
+# "Contents: Read and write" on the-edwin-protocol-releases only. Without it the build still works; the public copy
+# is skipped with a warning.
 name: Build apps
 on:
   push:
@@ -32,3 +38,22 @@ jobs:
             --notes "Download the app for your computer below. Windows: The-EDWIN-Protocol-Setup.exe · Ubuntu/Debian: the-edwin-protocol_all.deb · any Linux: The-EDWIN-Protocol-Linux.run · checksums: SHA256SUMS.txt"
           gh release upload "$TAG" dist/* --clobber
           gh release edit "$TAG" --draft=false --latest
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "V=$V" >> "$GITHUB_ENV"
+          gh release view "$TAG" --json body -q .body > "$RUNNER_TEMP/notes.md"
+      - name: Publish to the public releases repository
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          PUBLIC: Silewis37/the-edwin-protocol-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RELEASES_TOKEN isn't set, so $TAG wasn't copied to $PUBLIC. Installed copies without a GitHub token won't see it — see DEVELOPER_CHECKLIST.md."
+            exit 0
+          fi
+          # links to private pull requests mean nothing to the public: keep their titles, drop the links
+          sed -E 's# by @[A-Za-z0-9-]+ in https://github.com/[^ ]+##; s#\*\*Full Changelog\*\*.*##' "$RUNNER_TEMP/notes.md" > "$RUNNER_TEMP/public.md"
+          gh release view "$TAG" -R "$PUBLIC" >/dev/null 2>&1 || gh release create "$TAG" -R "$PUBLIC" --draft \
+            --title "The E.D.W.I.N. Protocol $V" --notes-file "$RUNNER_TEMP/public.md"
+          gh release upload "$TAG" dist/* -R "$PUBLIC" --clobber
+          gh release edit "$TAG" -R "$PUBLIC" --draft=false --latest
+          echo "Published $TAG to https://github.com/$PUBLIC/releases/tag/$TAG"

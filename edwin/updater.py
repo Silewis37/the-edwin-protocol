@@ -19,7 +19,11 @@ from . import __version__, netssl
 
 ROOT = Path(__file__).resolve().parent.parent
 KEEP = {"data", ".venv", ".env", ".git", "Edwin.exe"}          # never overwritten or deleted
-REPO = "Silewis37/the-edwin-protocol"      # where installed copies (Setup.exe, .deb, .run, a zip) look for releases
+REPO = "Silewis37/the-edwin-protocol"      # the (private) code repository
+# Public copy of every release (installers + The-EDWIN-Protocol-Update.zip), published by the release workflow.
+# Installed copies update from here with no GitHub sign-in; the private repository + token is the fallback.
+PUBLIC_REPO = "Silewis37/the-edwin-protocol-releases"
+UPDATE_ASSET = "The-EDWIN-Protocol-Update.zip"
 CODE_ITEMS = ["edwin", "scripts", "tests", "deploy", "requirements.txt", "pyproject.toml", "README.md", "INSTALL.md",
               "INTEGRATIONS.md", "JARVIS_RESEARCH.md", "PLUGINS.md", "LOCAL_AI.md", "examples", "Install-Edwin.bat", "Install-Edwin.command", "install.sh",
               "Start-Edwin.bat", "Dockerfile", "docker-compose.yml", "node.json.example", ".env.example"]
@@ -339,16 +343,18 @@ def check() -> dict:
 
 
 # ── installed copies (Setup.exe, .deb, .run, a downloaded zip): update from GitHub Releases ──
-def _gh(path: str, raw: bool = False):
-    """GitHub REST call. The repository is private, so it uses the token from Settings → Integrations → GitHub
-    (read access to the repository is enough)."""
+def _gh(path: str, raw: bool = False, repo: str = REPO, auth: bool = True):
+    """GitHub REST call. The code repository is private, so calls to it use the token from Settings → Integrations →
+    GitHub (read access is enough). Calls to the public releases repository send no token at all."""
     import json as _json
-    try:
-        from .config import load_settings
-        tok = (load_settings().github_token or "").strip()
-    except Exception:
-        tok = ""
-    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}{path}", headers={
+    tok = ""
+    if auth:
+        try:
+            from .config import load_settings
+            tok = (load_settings().github_token or "").strip()
+        except Exception:
+            tok = ""
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}{path}", headers={
         "Accept": "application/octet-stream" if raw else "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "the-edwin-protocol-updater",
         **({"Authorization": f"Bearer {tok}"} if tok else {})})
@@ -356,19 +362,33 @@ def _gh(path: str, raw: bool = False):
         with netssl.urlopen(req, timeout=120 if raw else 20) as r:
             data = r.read()
     except urllib.error.HTTPError as ex:
-        if ex.code in (401, 403, 404):
+        if ex.code in (401, 403, 404) and repo == REPO:
             raise PermissionError(
                 "Can't see Edwin's releases on GitHub" + (" — the GitHub token was refused" if tok else "") + ". "
-                "The repository is private: add a GitHub token with read access to the-edwin-protocol in Settings → "
-                "Integrations → GitHub, then check again.") from None
+                f"Updates come from github.com/{PUBLIC_REPO} (no sign-in needed) once it has a release; until then "
+                "the code repository is private, so add a GitHub token with read access to the-edwin-protocol in "
+                "Settings → Integrations → GitHub, then check again.") from None
         raise RuntimeError(f"GitHub said {ex.code}") from None
     return data if raw else _json.loads(data)
 
 
-def _latest_release() -> dict:
-    rel = _gh("/releases/latest")
+def _release_info(rel: dict, **extra) -> dict:
     tag = rel.get("tag_name") or ""
-    return {"tag": tag, "version": tag.lstrip("vV"), "notes": rel.get("body") or "", "name": rel.get("name") or tag}
+    return {"tag": tag, "version": tag.lstrip("vV"), "notes": rel.get("body") or "", "name": rel.get("name") or tag,
+            **extra}
+
+
+def _latest_release() -> dict:
+    """The newest release: from the public releases repository (no sign-in) when it has the update package,
+    otherwise from the private code repository with the GitHub token."""
+    try:
+        rel = _gh("/releases/latest", repo=PUBLIC_REPO, auth=False)
+        asset = next((a for a in rel.get("assets") or [] if a.get("name") == UPDATE_ASSET), None)
+        if asset and asset.get("browser_download_url"):
+            return _release_info(rel, zip_url=asset["browser_download_url"], where="public")
+    except Exception:
+        pass                                     # not set up yet / offline: try the private repository
+    return _release_info(_gh("/releases/latest"), where="private")
 
 
 def _check_release(cur: str) -> dict:
@@ -389,7 +409,11 @@ def _fetch_release() -> str:
     if _vkey(rel["version"]) <= _vkey(cur):
         return f"already on the latest release (v{cur})"
     say(f"Downloading v{rel['version']} from GitHub …")
-    _apply_zip(_gh(f"/zipball/{rel['tag']}", raw=True))
+    if rel.get("zip_url"):
+        with netssl.urlopen(rel["zip_url"], timeout=180) as r:
+            _apply_zip(r.read())
+    else:
+        _apply_zip(_gh(f"/zipball/{rel['tag']}", raw=True))
     return f"updated to v{rel['version']} (GitHub release)"
 
 
