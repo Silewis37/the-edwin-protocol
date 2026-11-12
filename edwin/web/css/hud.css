@@ -63,6 +63,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* ── top bar ────────────────────────────────────────────────────── */
 .brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 600; letter-spacing: 0.06em;
   font-variation-settings: "wdth" 120; color: var(--arc); }
+.brand-version { font-size: 12px; font-weight: 400; letter-spacing: 0.04em; color: var(--haze); }
 .brand-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--alert); box-shadow: 0 0 10px var(--alert); }
 .brand-dot.on { background: var(--ok); box-shadow: 0 0 10px var(--ok); }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
@@ -331,7 +332,7 @@ input:focus, select:focus, textarea.field:focus { border-color: var(--line-hi); 
   .pane { grid-area: pane; display: none !important; }
   .pane.on { display: flex !important; }
   .chips, .clock span#clock-date { display: none; }
-  .topbar { gap: 10px; } .brand { flex: 1; }
+  .topbar { gap: 10px; } .brand { flex: 1; } .brand-version { display: none; }
   .dock, .composer, .pane { min-width: 0; max-width: 100%; }
   .reactor-wrap { width: min(calc(62 * var(--vwu)), calc(34 * var(--vu))); }
   .dock { flex-wrap: wrap; gap: 8px; }

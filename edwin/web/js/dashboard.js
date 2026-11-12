@@ -46,7 +46,6 @@ function status(d) {
   v.textContent = d.status;
   el.classList.toggle("attention", d.status !== "OPTIMAL");
   el.title = d.attention?.length ? `Needs attention: ${d.attention.join(", ")}` : "All systems nominal";
-  $("#sys-version").textContent = `v${d.version}`;
 }
 
 const ICONS = {
