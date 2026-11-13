@@ -1,9 +1,14 @@
 # The E.D.W.I.N. Protocol — installer for Windows 10/11.
 # Double-click Install-Edwin.bat (it runs this script). Safe to re-run: it updates in place.
 # The Setup .exe runs it as:  install.ps1 -Mode desktop -Quiet -NoShortcuts   (no questions; the app does setup)
+#   or, to link this PC to a main Edwin as a node:
+#                              install.ps1 -Mode node -Quiet -Server https://desktop.tailnet.ts.net -NodeName laptop -Ble yes
+#                              (the access token comes from the EDWIN_NODE_TOKEN environment variable, never the
+#                              command line; left out on a re-run, the saved one is kept)
 # A second copy to program yourself (e.g. the 'development' branch), next to your normal Edwin:
 #   install.ps1 -Dev      → desktop mode, port 8751, "(Dev)" shortcuts, never starts at login
-param([string]$Mode = "", [switch]$Quiet, [switch]$NoShortcuts, [switch]$Dev, [int]$Port = 0)
+param([string]$Mode = "", [switch]$Quiet, [switch]$NoShortcuts, [switch]$Dev, [int]$Port = 0,
+      [string]$Server = "", [string]$NodeName = "", [string]$Ble = "")
 $ErrorActionPreference = "Stop"
 $App = "The E.D.W.I.N. Protocol"
 if ($Dev) { $App = "$App (Dev)"; if (-not $Mode) { $Mode = "desktop" }; if (-not $Port) { $Port = 8751 } }
@@ -76,7 +81,15 @@ if ($Mode -eq "node") {
 }
 
 # --- configuration ---------------------------------------------------------------------------------
-if ($Quiet) {
+if ($Quiet -and $Mode -eq "node") {
+  Step "Linking this PC to your main Edwin"
+  $nodeArgs = @("-m", "edwin", "setup", "--mode", "node", "--server", $Server)
+  if ($NodeName) { $nodeArgs += @("--name", $NodeName) }
+  if ($Ble -match "^(y|yes|1|true)$") { $nodeArgs += "--ble" } elseif ($Ble) { $nodeArgs += "--no-ble" }
+  & $VPy @nodeArgs
+  if ($LASTEXITCODE -ne 0) { Say "Couldn't save the node settings." "Red"; exit 3 }
+}
+elseif ($Quiet) {
   Say "Setup continues in the app: add your Claude API key (or Local AI) in Settings when it opens." "Green"
 } else {
   Step "Configuration"
@@ -131,10 +144,8 @@ elseif ($Mode -eq "server") {
 }
 else {
   Step "Starting the node at login (as administrator, needed for WireGuard)"
-  $cfg = Get-Content "$env:USERPROFILE\.edwin\node-run.json" | ConvertFrom-Json
-  $ble = if ($cfg.ble) { "--ble" } else { "" }
-  schtasks /Create /F /TN "Edwin Node" /TR "`"$Pyw`" -m edwin node --server $($cfg.server) --token $($cfg.token) --name $($cfg.name) $ble" /SC ONLOGON /RL HIGHEST | Out-Null
-  schtasks /Run /TN "Edwin Node" | Out-Null
+  # one Windows prompt (UAC) for administrator rights; the node reads its address and token from node-run.json
+  & $VPy -m edwin node-task on
   Say "Node running. Edit $env:USERPROFILE\.edwin\node.json to list your VPN profiles (INSTALL.md -> VPN)." "Green"
 }
 

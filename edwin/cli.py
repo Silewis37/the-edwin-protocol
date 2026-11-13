@@ -471,7 +471,24 @@ async def _sensor(a) -> None:
 
 def cmd_node(a) -> None:
     from .node import run_node
-    asyncio.run(run_node(a.server, a.token, a.name, a.ble, a.interval, Path(a.config) if a.config else None))
+    from .setup_wizard import load_node_run
+    saved = load_node_run()      # written by `edwin setup --mode node` / the Setup.exe, so the login task needs no token
+    server, token = a.server or saved.get("server"), a.token or saved.get("token")
+    if not server or not token:
+        sys.exit("✘ This computer isn't set up as a node yet: run `edwin setup --mode node`, or pass --server and --token.")
+    ble = a.ble or (not a.server and bool(saved.get("ble")))
+    asyncio.run(run_node(server, token, a.name or saved.get("name"), ble, a.interval,
+                         Path(a.config) if a.config else None))
+
+
+def cmd_node_task(a) -> None:
+    from .node_task import status, start_at_login, remove
+    if a.state == "on":
+        print(start_at_login())
+    elif a.state == "off":
+        print(remove())
+    else:
+        print(status())
 
 
 def cmd_update(a) -> None:
@@ -634,7 +651,10 @@ def cmd_autostart(a) -> None:
 
 def cmd_setup(a) -> None:
     from .setup_wizard import run
-    run(mode=a.mode)
+    if a.mode == "node":
+        run(mode="node", server=a.server, token=None, name=a.name, ble=a.ble)
+    else:
+        run(mode=a.mode)
 
 
 def _utf8_output() -> None:
@@ -704,8 +724,8 @@ def main() -> None:
     se.add_argument("--interval", type=int, default=20)
     se.set_defaults(fn=cmd_sensor)
     nd = sub.add_parser("node", help="run this computer as an Edwin node (VPN control + presence) for a remote Edwin")
-    nd.add_argument("--server", required=True)
-    nd.add_argument("--token", required=True)
+    nd.add_argument("--server", help="main Edwin's address (default: the one saved by `edwin setup --mode node`)")
+    nd.add_argument("--token", help="access token (default: the saved one)")
     nd.add_argument("--name", help="e.g. desktop, laptop")
     nd.add_argument("--ble", action="store_true", help="also scan Bluetooth for phones")
     nd.add_argument("--interval", type=int, default=20)
@@ -733,8 +753,17 @@ def main() -> None:
     au.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")
     au.set_defaults(fn=cmd_autostart)
     su = sub.add_parser("setup", help="guided configuration wizard")
-    su.add_argument("--mode", choices=["desktop", "server", "sensor"])
+    su.add_argument("--mode", choices=["desktop", "server", "node"])
+    su.add_argument("--server", help="node mode: main Edwin's address; with it, setup asks nothing "
+                                     "(token from EDWIN_NODE_TOKEN, or the saved one)")
+    su.add_argument("--name", help="node mode: this computer's name (e.g. laptop)")
+    su.add_argument("--ble", action=argparse.BooleanOptionalAction, default=None,
+                    help="node mode: scan Bluetooth for phones")
     su.set_defaults(fn=cmd_setup)
+    nt = sub.add_parser("node-task", help="Windows: start this node at sign-in, as administrator for WireGuard: "
+                                          "edwin node-task on|off|status")
+    nt.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")
+    nt.set_defaults(fn=cmd_node_task)
     a = p.parse_args()
     if not a.cmd:
         a = p.parse_args(["tray", "--open"] if sys.platform in ("win32", "darwin") else ["serve", "--open"])

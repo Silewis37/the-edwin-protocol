@@ -5,6 +5,7 @@ import getpass
 import json
 import os
 import platform
+import re
 import socket
 import sys
 from pathlib import Path
@@ -51,7 +52,7 @@ def local_tz() -> str:
     return ""
 
 
-def run(mode: str | None = None) -> None:
+def run(mode: str | None = None, **node_args) -> None:
     s = load_settings()
     print(f"\n{C}━━ Edwin setup ━━{R}\n")
     if not mode:
@@ -61,7 +62,7 @@ def run(mode: str | None = None) -> None:
         mode = {"1": "desktop", "2": "server", "3": "node"}.get(ask("Choose 1, 2 or 3", "1"), "desktop")
 
     if mode == "node":
-        return setup_node()
+        return setup_node(**node_args)
 
     changes: dict = {}
     print(f"\n{C}Claude API key{R}  (platform.claude.com → API keys; starts with sk-ant-)")
@@ -133,25 +134,67 @@ def write_node_template(name: str) -> Path:
     return p
 
 
-def setup_node() -> None:
-    print(f"\n{C}Edwin node{R}  — connects this computer to your Edwin server.")
-    server = ask("Edwin server URL (e.g. https://edwin.mydomain.com or http://192.168.1.20:8750)")
-    token = ask("Access token (run `edwin token` on the server)", secret=True)
-    name = ask("Name for this computer", socket.gethostname().split(".")[0].lower())
-    ble = yes("Scan Bluetooth for your phones from this computer?", True)
-    p = write_node_template(name)
-    cfg = json.loads(p.read_text())
-    cfg["name"] = name
-    p.write_text(json.dumps(cfg, indent=2))
-    run_file = Path.home() / ".edwin" / "node-run.json"
-    run_file.write_text(json.dumps({"server": server, "token": token, "name": name, "ble": ble}))
+NODE_RUN = Path.home() / ".edwin" / "node-run.json"
+
+
+def load_node_run() -> dict:
+    """The node's saved connection (server, token, name, ble), or {} if this computer isn't a node yet."""
     try:
-        os.chmod(run_file, 0o600)
+        return json.loads(NODE_RUN.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_node(server: str, token: str, name: str, ble: bool) -> Path:
+    """Write node.json (VPN profiles, kept if it exists) and node-run.json (how to reach the main Edwin)."""
+    server = server.strip().rstrip("/")
+    if not server.startswith(("http://", "https://")):
+        # Tailscale names only answer on https; a bare LAN address (192.168.1.20:8750) is plain http
+        server = ("https://" if ".ts.net" in server or ":" not in server and not server[:1].isdigit() else "http://") + server
+    name = re.sub(r"[^a-z0-9_-]+", "-", name.strip().lower()).strip("-") or socket.gethostname().split(".")[0].lower()
+    p = write_node_template(name)
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        cfg = {"vpn": []}
+    cfg["name"] = name
+    p.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    NODE_RUN.parent.mkdir(parents=True, exist_ok=True)
+    NODE_RUN.write_text(json.dumps({"server": server, "token": token, "name": name, "ble": ble}), encoding="utf-8")
+    try:
+        os.chmod(NODE_RUN, 0o600)
     except Exception:
         pass
-    print(f"\n  Saved. Start the node with:  edwin node --server {server} --token <token> --name {name}{' --ble' if ble else ''}")
-    print("  (The installer can also start it automatically at login.)\n")
+    return NODE_RUN
 
+
+def setup_node(server: str | None = None, token: str | None = None, name: str | None = None,
+               ble: bool | None = None) -> None:
+    """Interactive, or non-interactive when `server` is given (the Windows Setup.exe passes everything; the token
+    comes from the EDWIN_NODE_TOKEN environment variable so it never shows in a process list). Values left out keep
+    what this computer already had, so re-running Setup to update a node doesn't need the token again."""
+    old = load_node_run()
+    token = token or os.environ.get("EDWIN_NODE_TOKEN", "")
+    if server:
+        token = token or old.get("token", "")
+        if not token:
+            sys.exit("✘ No access token: run `edwin token` on your main Edwin and pass it.")
+        name = name or old.get("name") or socket.gethostname().split(".")[0].lower()
+        ble = old.get("ble", True) if ble is None else ble
+        save_node(server, token, name, ble)
+        print(f"  ✔ This computer is the node '{name}' for {server.rstrip('/')}"
+              f" (Bluetooth {'on' if ble else 'off'}).")
+        return
+    print(f"\n{C}Edwin node{R}  — connects this computer to your main Edwin (a desktop or a server).")
+    server = ask("Main Edwin's address (e.g. https://desktop.tailnet.ts.net or http://192.168.1.20:8750)",
+                 old.get("server", ""))
+    token = ask("Access token (run `edwin token` on the main Edwin" + (", Enter keeps the saved one)" if old.get("token") else ")"),
+                secret=True) or old.get("token", "")
+    name = ask("Name for this computer", old.get("name") or socket.gethostname().split(".")[0].lower())
+    ble = yes("Scan Bluetooth for your phones from this computer?", old.get("ble", True))
+    save_node(server, token, name, ble)
+    print(f"\n  Saved. Start the node with:  edwin node   (it reads {NODE_RUN})")
+    print("  The installer also starts it automatically at login.\n")
 
 if __name__ == "__main__":
     run(sys.argv[1] if len(sys.argv) > 1 else None)
