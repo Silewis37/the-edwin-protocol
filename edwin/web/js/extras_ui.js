@@ -33,10 +33,12 @@ async function refreshBrief() {
     h("h2", {}, b.greeting, h("span", { class: "sub" }, b.day),
       h("button", { class: "icon-btn small", title: "Read it to me", "aria-label": "Read the brief aloud", onclick: () => C.send({ type: "chat", text: "Read me my morning brief." }) }, "▶"),
       h("button", { class: "icon-btn small", title: "Hide until tomorrow", "aria-label": "Hide the brief", onclick: async () => { await api("/api/brief", { method: "POST", body: { action: "dismiss", person: C.profile?.() || "" } }); tile.hidden = true; } }, "×")),
-    h("div", { class: "brief-cards" }, ...b.cards.map((c) => h("div", { class: `brief-card k-${c.kind}` },
-      h("b", {}, c.title), ...c.lines.slice(0, 4).map((l) => h("span", {}, l))))),
+    h("div", { class: "brief-cards" }, ...(b.cards || []).map((c) => h("div", { class: `brief-card k-${c.kind}` },
+      h("b", {}, c.title), ...c.lines.slice(0, 4).map((l) => h("span", {}, l)))),
+      (b.cards || []).length ? null : h("span", { class: "tiny" }, b.spoken || "Nothing new this morning.")),
+    // (Element.append writes a null as the word "null", so an empty section is "")
     b.suggestions?.length ? h("div", { class: "brief-sugg" }, h("span", { class: "tiny" }, "Suggestions"),
-      ...b.suggestions.map((s) => h("button", { class: "btn small", title: s.say, onclick: (e) => { e.target.disabled = true; C.send({ type: "chat", text: s.say }); } }, s.text))) : null);
+      ...b.suggestions.map((s) => h("button", { class: "btn small", title: s.say, onclick: (e) => { e.target.disabled = true; C.send({ type: "chat", text: s.say }); } }, s.text))) : "");
 }
 
 // ── automations tile ──────────────────────────────────────────────

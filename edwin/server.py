@@ -1988,6 +1988,13 @@ async def _node_session(websocket: WebSocket, client) -> None:
             m = json.loads(await websocket.receive_text())
             t = m.get("type")
             if t == "node_hello":
+                if not await e.nodes.version_ok(m):
+                    # every PC must run the same version: the node updates itself (or waits for this one)
+                    await websocket.send_text(json.dumps({"type": "node_version", "ok": False, "main": __version__,
+                                                          "node": m.get("version") or ""}))
+                    await asyncio.sleep(1)
+                    await websocket.close()
+                    return
                 e.nodes.register(client.id, m)
                 await websocket.send_text(devices_msg())
             elif t == "node_result":

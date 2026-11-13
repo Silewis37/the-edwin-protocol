@@ -83,16 +83,64 @@ def open_window(s, app: bool) -> None:
         webbrowser.open(target)
 
 
+def _message(text: str, title: str = "The E.D.W.I.N. Protocol", ask: bool = False) -> bool:
+    """A Windows message box (the node's shortcut has no console). ask=True: Yes/No, returns True for Yes."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            r = ctypes.windll.user32.MessageBoxW(0, text, title, (0x04 | 0x20) if ask else 0x40)
+            return r == 6
+        except Exception:
+            pass
+    print(f"{title}: {text}")
+    return False
+
+
 def cmd_window(a) -> None:
     """Edwin in his own app window. On a node PC that's the main Edwin it's linked to (its saved address and token),
-    signed in with its own window profile; elsewhere it's this computer's Edwin."""
+    signed in with its own window profile, and only when both PCs run the same version; elsewhere it's this
+    computer's Edwin."""
     import subprocess
     from .setup_wizard import load_node_run
+    from . import updater
     node = load_node_run()
     if not node.get("server"):
         open_window(load_settings(), app=True)
         return
-    target = f"{node['server'].rstrip('/')}/?token={node.get('token', '')}"
+    server = node["server"].rstrip("/")
+    try:
+        from .netssl import urlopen as _sopen
+        with _sopen(server + "/health", timeout=10) as r:
+            main = json.loads(r.read().decode("utf-8")).get("version", "")
+    except Exception:
+        _message(f"Can't reach your main Edwin at {server}.\n\nCheck that it's running and that Tailscale is "
+                 "connected on both computers, then try again.")
+        return
+    mine = updater._read_version()
+    if main != mine:
+        if updater._vkey(mine) > updater._vkey(main):
+            _message(f"This PC has Edwin v{mine}, but your main Edwin is still on v{main}.\n\nUpdate the main Edwin "
+                     "first (Settings → Plugins & updates there), then open Edwin here again.", "Update needed")
+            return
+        if os.environ.get("EDWIN_JUST_UPDATED"):
+            _message(f"This PC is on the newest published release (v{mine}), but your main Edwin is on v{main}.\n\n"
+                     "Install the same release on both computers, then try again.", "Update needed")
+            return
+        if not _message(f"Your main Edwin is on v{main}, and this PC has v{mine}. Both computers must run the same "
+                        "version.\n\nUpdate this PC now? It takes about a minute; Edwin opens when it's done.",
+                        "Update needed", ask=True):
+            return
+        try:
+            updater.update_node()
+        except Exception as ex:
+            _message(f"The update didn't finish: {ex}", "Update failed")
+            return
+        # open with the new code, which checks the versions again
+        exe = Path(sys.executable)
+        exe = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
+        subprocess.Popen([str(exe), "-m", "edwin", "window"], env={**os.environ, "EDWIN_JUST_UPDATED": "1"})
+        return
+    target = f"{server}/?token={node.get('token', '')}"
     exe = _find_app_browser()
     if not exe:
         webbrowser.open(target)

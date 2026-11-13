@@ -491,6 +491,8 @@ class Routines:
             m = re.search(r"\{.*\}", raw or "", re.S)
             j = json.loads(m.group(0)) if m else {}
             spoken = str(j.get("spoken") or "").strip()
+            if spoken.lower() in ("null", "none", "undefined"):       # small local models sometimes write these
+                spoken = ""
             for s_ in j.get("suggestions") or []:
                 if isinstance(s_, dict) and s_.get("text") and s_.get("say") and len(sugg) < 3:
                     sugg.append({"text": str(s_["text"])[:60], "say": str(s_["say"])[:300]})

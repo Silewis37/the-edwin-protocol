@@ -26,7 +26,11 @@ import os
 import platform
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
+
+from . import __version__
 
 log = logging.getLogger("edwin.node")
 SYSTEM = platform.system()
@@ -217,6 +221,53 @@ async def handle_command(vpn: VPNController, cmd: dict) -> dict:
     return {"ok": False, "error": f"unsupported action {kind}"}
 
 
+class VersionMismatch(Exception):
+    def __init__(self, main: str):
+        super().__init__(main)
+        self.main = main
+
+
+def _vkey(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+
+def _relaunch() -> None:
+    """Start this node again on the code now on disk, then end this (old) process."""
+    exe = sys.executable
+    w = Path(exe).with_name("pythonw.exe")
+    if os.name == "nt" and w.exists():
+        exe = str(w)
+    subprocess.Popen([exe, "-m", "edwin", *sys.argv[1:]] if sys.argv[1:2] == ["node"] else [exe, "-m", "edwin", "node"],
+                     close_fds=True)
+    os._exit(0)
+
+
+async def _version_mismatch(main: str) -> float:
+    """The main Edwin only accepts nodes on its own version. Behind: update this PC and restart. Ahead: the main
+    Edwin must be updated first. Returns how long to wait before trying again."""
+    from . import updater
+    disk = updater._read_version()
+    if disk != __version__ and disk == main:
+        print(f"Edwin {disk} is installed (this node still runs {__version__}): restarting on it.")
+        _relaunch()
+    if _vkey(__version__) > _vkey(main):
+        print(f"The main Edwin is on v{main}, this PC on v{__version__}: update the main Edwin "
+              "(Settings → Plugins & updates there). Retrying in 5 minutes.")
+        return 300
+    print(f"The main Edwin is on v{main}, this PC on v{__version__}: updating this PC …")
+    try:
+        msg = await asyncio.to_thread(updater.update_node)
+        print(msg)
+    except Exception as ex:
+        print(f"Update failed: {ex}. Retrying in 10 minutes.")
+        return 600
+    if updater._read_version() != __version__:
+        _relaunch()
+    print(f"No newer release than v{__version__} is published yet; the main Edwin's v{main} may be unreleased. "
+          "Retrying in 30 minutes.")
+    return 1800
+
+
 async def run_node(server: str, token: str, name: str | None, ble: bool, interval: int, config: Path | None) -> None:
     """Remote node: keeps a websocket to Edwin, executes whitelisted actions, reports presence."""
     import websockets
@@ -234,7 +285,8 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
         try:
             async with websockets.connect(url, max_size=20_000_000, ping_interval=25) as ws:
                 await ws.send(json.dumps({"type": "node_hello", "name": cfg["name"], "system": SYSTEM,
-                                          "vpn": [p["name"] for p in vpn.profiles], "apps": True}))
+                                          "vpn": [p["name"] for p in vpn.profiles], "apps": True,
+                                          "version": __version__}))
                 devices: list[dict] = []
 
                 async def scanner():
@@ -257,8 +309,12 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
                             await ws.send(json.dumps({"type": "node_result", "id": m["id"], "result": res}))
                         elif m.get("type") == "node_devices":
                             devices = m.get("devices", [])
+                        elif m.get("type") == "node_version":
+                            raise VersionMismatch(m.get("main", ""))
                 finally:
                     st.cancel()
+        except VersionMismatch as vm:
+            await asyncio.sleep(await _version_mismatch(vm.main))
         except Exception as ex:
             print(f"connection lost ({type(ex).__name__}); retrying in 10s")
             await asyncio.sleep(10)

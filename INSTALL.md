@@ -668,6 +668,13 @@ A **node** is a tiny Edwin helper on another computer. It lets Edwin (running el
 
 **Where to get the address and token:** on the main Edwin, Settings → **Computers & VPN → Add a computer** shows both with Copy buttons. With Tailscale on that computer, press **Share over Tailscale** once: the address becomes `https://<pc>.<tailnet>.ts.net`, reachable only by your own Tailscale devices (not the internet), and because it's https the microphone works when you use Edwin from the other PC.
 
+**Versions stay in step.** Every computer must run the same Edwin version as the main Edwin. A node on another version is turned away (Settings → Computers & VPN shows it as *Needs update*) until they match:
+- **The node is behind:** it updates itself from the newest release (a light update: no voice or browser engines) and reconnects. Opening Edwin on that PC also asks to update it first.
+- **The node is ahead:** update the main Edwin (Settings → Plugins & updates); the node reconnects by itself.
+- Nodes installed before 1.23 can't update themselves: run the newest Setup.exe on them once (it keeps their settings).
+
+Each node updates on its own and never touches the main Edwin's install, data or settings.
+
 If Edwin runs **on your desktop itself**, the desktop doesn't need a node — VPN control and scanning are built in. Your laptop would run a node pointed at the desktop (e.g. via Tailscale).
 
 ---

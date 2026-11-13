@@ -389,7 +389,7 @@ function phoneAppBox() {
     let shown = false;
     const reveal = h("button", { class: "btn small", onclick: () => { shown = !shown; linkBox.textContent = shown ? l.url : "•••• hidden ••••"; reveal.textContent = shown ? "Hide" : "Show"; } }, "Show");
     body.append(
-      l.https ? null : h("p", { class: "tiny", style: "color:var(--gold)" },
+      l.https ? "" : h("p", { class: "tiny", style: "color:var(--gold)" },
         "⚠ Set the Public URL above first: your Tailscale Funnel address (https://…ts.net). Save, then reopen Settings and this code will use it. Without https your phone can't reach Edwin away from home and won't allow the microphone."),
       h("div", { class: "qr-row" }, qr, h("ol", { class: "steps" },
         h("li", {}, "Point your phone's camera at the code (or copy the link and send it to yourself)."),
@@ -1005,7 +1005,14 @@ async function computers(el, st) {
   const d = await api("/api/nodes");
   el.append(...head("Computers & VPN", "Edwin can switch VPNs on this computer and on any computer running an Edwin node (your desktop, your laptop). Commands are defined on each computer in its node.json, so Edwin can only switch the profiles you listed there."));
   for (const c of d.computers) {
-    const box = h("div", { class: "integ" }, h("div", { class: "integ-name" }, c.name, h("span", { class: "pill on" }, c.where === "local" ? "This computer" : "Node online")));
+    if (c.where === "outdated") {
+      el.append(h("div", { class: "integ" }, h("div", { class: "integ-name" }, c.name, h("span", { class: "pill", style: "color:var(--gold)" }, "Needs update")),
+        h("div", { class: "integ-desc" }, c.fix === "main"
+          ? `This PC is on v${c.version}, newer than this Edwin (v${c.main}). Update this Edwin (Settings → Plugins & updates) and it reconnects.`
+          : `This PC is on v${c.version} and this Edwin on v${c.main}. Computers must run the same version, so it can't connect until it's updated. It updates itself (Edwin 1.23 and later); older ones: run the newest Setup.exe on it once.`)));
+      continue;
+    }
+    const box = h("div", { class: "integ" }, h("div", { class: "integ-name" }, c.name, h("span", { class: "pill on" }, c.where === "local" ? "This computer" : "Node online"), c.version ? h("span", { class: "tiny" }, ` v${c.version}`) : null));
     const tbl = h("table", { class: "list-table" });
     box.append(h("div", { class: "integ-desc" }, tbl));
     box.append(appsBox(c.name));
@@ -1048,13 +1055,13 @@ function addComputerBox(st) {
     } }, "Share over Tailscale") : null;
     box.append(
       l && l.problem ? h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" },
-        h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ " + l.problem), share) : null,
+        h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ " + l.problem), share) : "",
       h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, h("b", {}, "Main Edwin's address"),
         h("code", {}, server),
         h("button", { class: "btn small", onclick: () => { copyText(server); toast("Address copied"); } }, "Copy")),
       l ? h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px" }, h("b", {}, "Access token"),
         tok, reveal,
-        h("button", { class: "btn small", onclick: () => { copyText(l.token); toast("Access token copied", "Keep it private: it's the key to Edwin."); } }, "Copy")) : null,
+        h("button", { class: "btn small", onclick: () => { copyText(l.token); toast("Access token copied", "Keep it private: it's the key to Edwin."); } }, "Copy")) : "",
       h("p", { class: "tiny" }, "Then give the PC a name (e.g. laptop) and allow the Windows administrator prompt at the end, so Edwin can switch its WireGuard VPN. It appears in this list once it's connected. On that PC, Edwin's shortcut opens this address; sign in once with the token."),
       h("details", {}, h("summary", { class: "tiny" }, "Mac / Linux, or by command"),
         h("div", { class: "copy" }, h("code", {}, `edwin node --server ${server} --token <access token> --name laptop --ble`))));

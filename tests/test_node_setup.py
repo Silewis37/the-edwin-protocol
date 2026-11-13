@@ -141,16 +141,95 @@ print("tailscale link OK")
 # a node's shortcut opens the main Edwin in its own app window (like the desktop app), signed in
 run_file.write_text(json.dumps({"server": "https://desktop.tail1234.ts.net", "token": "tok9", "name": "laptop", "ble": False}))
 probe3 = """
-import sys, subprocess, webbrowser
-import edwin.cli as cli
-calls = []
+import sys, subprocess, io, json
+import edwin.cli as cli, edwin.netssl as netssl, edwin.updater as up
+MAIN = sys.argv[1]
+calls, msgs, updated = [], [], []
 cli._find_app_browser = lambda: "/fake/msedge.exe"
 subprocess.Popen = lambda args, **kw: calls.append(args)
+class R(io.BytesIO):
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+netssl.urlopen = lambda url, timeout=0: R(json.dumps({"version": MAIN}).encode())
+cli._message = lambda text, title="", ask=False: msgs.append(text) or True
+up.update_node = lambda: updated.append(1) or "ok"
 sys.argv = ["edwin", "window"]
 cli.main()
-print(calls[0])
+print(json.dumps({"calls": calls, "msgs": msgs, "updated": len(updated)}))
 """
-r = subprocess.run([sys.executable, "-c", probe3], env=env, capture_output=True, text=True, timeout=60)
-assert "--app=https://desktop.tail1234.ts.net/?token=tok9" in r.stdout and "app-window" in r.stdout, r.stdout + r.stderr
+from edwin import __version__ as V
+def window(main):
+    r = subprocess.run([sys.executable, "-c", probe3, main], env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+w = window(V)                       # same version: the window opens, signed in
+assert "--app=https://desktop.tail1234.ts.net/?token=tok9" in " ".join(w["calls"][0]) and not w["msgs"], w
+w = window("99.0.0")                # main is newer: this PC must update first (then the window reopens)
+assert w["updated"] == 1 and "update this pc" in w["msgs"][0].lower() and w["calls"][0][-1] == "window", w
+w = window("0.1.0")                 # this PC is newer: the main Edwin must update, nothing opens
+assert not w["updated"] and not w["calls"] and "update the main edwin" in w["msgs"][0].lower(), w
+
+# the main Edwin turns away a node on another version (and remembers it for Settings), accepts a matching one
+probe4 = """
+import os, tempfile, json
+os.environ.update({"EDWIN_DATA_DIR": tempfile.mkdtemp(), "ANTHROPIC_API_KEY": "sk-test", "EDWIN_STT_PROVIDER": "browser",
+                   "EDWIN_SPEAKER_ID": "false", "EDWIN_TTS_PROVIDER": "browser", "EDWIN_PRESENCE_LAN_SCAN": "false"})
+from fastapi.testclient import TestClient
+from edwin import __version__ as V
+from edwin.config import load_settings
+from edwin.server import app
+import edwin.server as srv
+s = load_settings()
+out = {}
+with TestClient(app) as c:
+    H = {"Authorization": f"Bearer {s.auth_token}"}
+    for name, ver in (("old-laptop", "1.0.0"), ("ancient", None), ("laptop", V)):
+        with c.websocket_connect(f"/ws?token={s.auth_token}&kind=node&name={name}") as ws:
+            hello = {"type": "node_hello", "name": name, "system": "Windows", "vpn": []}
+            if ver: hello["version"] = ver
+            ws.send_json(hello)
+            out[name] = ws.receive_json()
+            if name == "laptop":
+                out["listed"] = c.get("/api/nodes", headers=H).json()["computers"]
+print(json.dumps(out))
+"""
+r = subprocess.run([sys.executable, "-c", probe4], env=env, capture_output=True, text=True, timeout=120)
+assert r.returncode == 0, r.stdout + r.stderr
+o = json.loads(r.stdout.strip().splitlines()[-1])
+assert o["old-laptop"] == {"type": "node_version", "ok": False, "main": V, "node": "1.0.0"}, o
+assert o["ancient"]["type"] == "node_version" and o["laptop"]["type"] == "node_devices", o
+listed = {c["name"]: c for c in o["listed"]}
+assert listed["laptop"]["where"] == "remote" and listed["laptop"]["version"] == V
+assert listed["old-laptop"]["where"] == "outdated" and listed["old-laptop"]["fix"] == "node"
+print("node versions OK")
 assert "-m edwin window" in nsi
 print("node window OK")
+
+# the node itself: behind → updates and restarts on the new code; ahead → waits for the main Edwin
+import asyncio
+sys.path.insert(0, str(ROOT))
+import edwin.node as nd, edwin.updater as up
+log = []
+class Relaunched(Exception):
+    pass
+def fake_relaunch():                      # the real one ends the process
+    log.append("relaunch"); raise Relaunched
+nd._relaunch = fake_relaunch
+def mismatch(main):
+    try:
+        return asyncio.run(nd._version_mismatch(main))
+    except Relaunched:
+        return None
+disk = {"v": nd.__version__}
+up._read_version = lambda: disk["v"]
+def fake_update():
+    log.append("update"); disk["v"] = "99.0.0"; return "ok"
+up.update_node = fake_update
+mismatch("99.0.0")
+assert log == ["update", "relaunch"], log
+log.clear(); disk["v"] = nd.__version__
+assert mismatch("0.0.1") == 300 and log == [], log
+log.clear(); disk["v"] = "99.0.0"          # updated by its window already: just restart on it
+mismatch("99.0.0")
+assert log == ["relaunch"], log
+print("node self-update OK")

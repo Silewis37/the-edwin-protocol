@@ -198,11 +198,16 @@ def _update_dev(branch: str) -> str:
     return out.stdout.strip() or f"updated {branch} from git"
 
 
-def reinstall() -> None:
+def reinstall(node: bool = False) -> None:
     py = sys.executable
     step("libs")
     say("Updating libraries …")
     subprocess.run([py, "-m", "pip", "install", "-q", "-e", str(ROOT)], check=False)
+    if node:
+        # a node PC only needs Edwin's own package plus websockets and Bluetooth: no voice engines, browser engine
+        # or HUD shortcuts (its shortcut opens the main Edwin's window and must stay that way)
+        subprocess.run([py, "-m", "pip", "install", "-q", "websockets", "bleak"], check=False)
+        return
     req = ROOT / "requirements.txt"
     if req.exists():
         subprocess.run([py, "-m", "pip", "install", "-q", "-r", str(req)], check=False)
@@ -255,8 +260,49 @@ def restart_service() -> str:
     return "restart Edwin to finish (right-click the tray icon → Restart Edwin, or close and reopen him)"
 
 
-def update(source: str | None = None, restart: bool = True, latest: bool = False) -> str:
-    """latest=True: git pull (or the newest GitHub release) even if a .zip link is saved in update_source."""
+class UpdateLock:
+    """One update at a time on this PC (a node's service and its window can both decide to update)."""
+    def __init__(self, stale: float = 900):
+        self.path = Path.home() / ".edwin" / "update.lock"
+        self.stale = stale
+        self.held = False
+
+    def __enter__(self) -> "UpdateLock":
+        import time
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if time.time() - self.path.stat().st_mtime > self.stale:
+                self.path.unlink()
+        except OSError:
+            pass
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            self.held = True
+        except FileExistsError:
+            self.held = False
+        return self
+
+    def __exit__(self, *exc) -> None:
+        if self.held:
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
+
+
+def update_node() -> str:
+    """Update a node PC to the newest release (light: no voice/browser engines). Raises if another update runs."""
+    with UpdateLock() as lock:
+        if not lock.held:
+            raise RuntimeError("This PC is already updating Edwin. Try again in a minute.")
+        return update(latest=True, restart=False, node=True)
+
+
+def update(source: str | None = None, restart: bool = True, latest: bool = False, node: bool = False) -> str:
+    """latest=True: git pull (or the newest GitHub release) even if a .zip link is saved in update_source.
+    node=True: a node PC's light update (see reinstall)."""
     from .config import get_settings
     source = source or (None if latest else get_settings().update_source) or None
     old = __version__
@@ -272,7 +318,7 @@ def update(source: str | None = None, restart: bool = True, latest: bool = False
         except Exception:
             say("Update failed — nothing was changed.")
             raise
-        reinstall()
+        reinstall(node=node)
         new = _read_version()
         msg = f"Edwin {old} → {new} ({what})."
         say(f"@@DONE {new}")
