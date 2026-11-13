@@ -12,7 +12,9 @@ from pathlib import Path
 
 from .config import load_settings, update_settings
 
-C = "\033[96m" if sys.stdout.isatty() and os.name != "nt" or os.environ.get("WT_SESSION") else ""
+# (pythonw — the node's shortcut and sign-in task — has no console: sys.stdout is None there)
+_tty = sys.stdout is not None and sys.stdout.isatty()
+C = "\033[96m" if _tty and (os.name != "nt" or os.environ.get("WT_SESSION")) else ""
 R = "\033[0m" if C else ""
 
 

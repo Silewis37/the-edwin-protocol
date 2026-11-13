@@ -242,3 +242,11 @@ for must in ("<DisallowStartIfOnBatteries>false", "<StopIfGoingOnBatteries>false
     assert must in x, must
 assert "<RunLevel>LeastPrivilege" in node_task._task_xml(False)
 print("node task OK")
+
+# pythonw (the node's shortcut / sign-in task) has no console: sys.stdout and sys.stderr are None.
+# Everything the node and its window import must load like that.
+r = subprocess.run([sys.executable, "-c", "import sys; sys.stdout = sys.stderr = None\n"
+                    "import edwin.setup_wizard, edwin.cli, edwin.node, edwin.node_task, edwin.updater\n"
+                    "open(sys.argv[1], 'w').write('ok')", str(home / "pyw.txt")], env=env, capture_output=True, text=True)
+assert r.returncode == 0 and (home / "pyw.txt").read_text() == "ok", r.stderr
+print("no-console OK")
