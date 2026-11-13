@@ -97,6 +97,62 @@ class Tunnel:
                     return True
         return False
 
+    # ── this computer on your tailnet (for linking a laptop: Settings → Computers & VPN → Add a computer) ──
+    def _served(self, cfg: dict, host: str) -> bool:
+        """Is Edwin's port shared at https://<host> (Tailscale Serve, or Funnel which includes it)?"""
+        port = self.edwin.settings.port
+        for hp, web in (cfg.get("Web") or {}).items():
+            if hp.split(":")[0].lower() != host:
+                continue
+            for h in (web.get("Handlers") or {}).values():
+                proxy = str(h.get("Proxy", "")).rstrip("/")
+                if proxy.endswith(f":{port}") or proxy == str(port):
+                    return True
+        return False
+
+    async def tailnet(self) -> dict:
+        """This computer's Tailscale name and whether Edwin is shared there with your own devices."""
+        self.cli = self.cli or find_cli()
+        if not self.cli:
+            return {"installed": False, "running": False, "name": "", "serving": False}
+        try:
+            st = await self._json("status")
+        except Exception:
+            return {"installed": True, "running": False, "name": "", "serving": False}
+        name = (st.get("Self") or {}).get("DNSName", "").rstrip(".").lower()
+        running = st.get("BackendState") == "Running"
+        try:
+            cfg = await self._json("serve", "status")
+        except Exception:
+            cfg = {}
+        return {"installed": True, "running": running, "name": name,
+                "serving": bool(name) and self._served(cfg, name)}
+
+    async def share_with_tailnet(self) -> dict:
+        """`tailscale serve --bg <port>`: Edwin at https://<pc>.<tailnet>.ts.net for your own devices only (not the
+        internet — that's Funnel). Requests through it still need the access token."""
+        info = await self.tailnet()
+        if not info["running"] or not info["name"]:
+            return {**info, "ok": False, "error": "Tailscale isn't running and signed in on this computer."}
+        if info["serving"]:
+            return {**info, "ok": True}
+        code, out = await self._run("serve", "--bg", str(self.edwin.settings.port), timeout=40)
+        info = await self.tailnet()
+        if info["serving"]:
+            log.info("Shared Edwin with the tailnet at https://%s", info["name"])
+            return {**info, "ok": True}
+        low = out.lower()
+        if "access denied" in low or "permission" in low or "operator" in low:
+            err = (f"Tailscale refused (permissions). Run `tailscale serve --bg {self.edwin.settings.port}` once in an "
+                   "administrator PowerShell (Linux: `sudo tailscale set --operator=$USER`), then try again.")
+        elif "https" in low and ("enable" in low or "login.tailscale.com" in low):
+            err = ("HTTPS isn't enabled on your tailnet yet. Open the link Tailscale prints for "
+                   f"`tailscale serve --bg {self.edwin.settings.port}` (or admin console → DNS → HTTPS Certificates "
+                   "→ Enable), then try again.")
+        else:
+            err = f"Couldn't share Edwin over Tailscale: {out[-200:] or 'no output'}"
+        return {**info, "ok": False, "error": err}
+
     # ── check & repair ──
     async def check(self, repair: bool = True) -> dict:
         async with self._lock:

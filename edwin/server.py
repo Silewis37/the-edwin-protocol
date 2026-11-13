@@ -1250,16 +1250,32 @@ async def app_link(request: Request):
 @app.get("/api/node_link")
 async def node_link(request: Request):
     """What another PC's Setup.exe asks for in node mode: this Edwin's address and access token
-    (shown in Settings → Computers & VPN → Add a computer)."""
+    (shown in Settings → Computers & VPN → Add a computer). Prefers https so the microphone works there too:
+    the Public URL, else this PC's Tailscale name when Edwin is shared on the tailnet."""
     authed(request)
-    base = edwin.public_url()
-    problem = ""
-    if not edwin.settings.public_base_url and edwin.settings.host in ("127.0.0.1", "localhost", "::1"):
-        problem = ("Other computers can't reach this Edwin yet. Install Tailscale on both computers, run "
-                   "`tailscale serve --bg 8750` here, and paste the https://…ts.net address into Settings → General → "
-                   "Public URL.")
+    base, problem, can_share = edwin.public_url(), "", False
+    if not edwin.settings.public_base_url:
+        ts = await edwin.tunnel.tailnet()
+        if ts["serving"]:
+            base = f"https://{ts['name']}"
+        elif ts["running"] and ts["name"]:
+            can_share = True
+            problem = (f"Tailscale is on, but Edwin isn't shared on it yet, so the other PC would get plain http "
+                       f"(no microphone there). Press “Share over Tailscale” to use https://{ts['name']}.")
+        elif ts["installed"]:
+            problem = "Tailscale isn't running or signed in on this computer. Open Tailscale, then reopen this page."
+        elif edwin.settings.host in ("127.0.0.1", "localhost", "::1"):
+            problem = ("Other computers can't reach this Edwin yet. Install Tailscale on both computers and sign in "
+                       "with the same account, then reopen this page.")
     return {"server": base, "token": edwin.settings.auth_token, "https": base.startswith("https://"),
-            "problem": problem}
+            "problem": problem, "can_share": can_share}
+
+
+@app.post("/api/node_link/share")
+async def node_link_share(request: Request):
+    """Share Edwin with your own Tailscale devices (tailscale serve), for linking a laptop with https."""
+    authed(request)
+    return await edwin.tunnel.share_with_tailnet()
 
 
 @app.get("/api/phone/contact.vcf")

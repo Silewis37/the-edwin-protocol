@@ -101,3 +101,39 @@ assert d and d["token"] and d["server"].startswith("http") and d["problem"], r.s
 js = (ROOT / "edwin/web/js/settings.js").read_text()
 assert "/api/node_link" in js and "addComputerBox" in js
 print("node link OK")
+
+# with Tailscale on, the link uses this PC's https Tailscale name (microphone works on the node), after
+# "Share over Tailscale" runs `tailscale serve --bg <port>` (your devices only — never Funnel)
+bin_dir = Path(tempfile.mkdtemp())
+fake = bin_dir / "tailscale"
+fake.write_text(f"""#!{sys.executable}
+import json, sys, pathlib
+flag = pathlib.Path({str(bin_dir)!r}) / "served"
+log = pathlib.Path({str(bin_dir)!r}) / "calls"
+a = sys.argv[1:]
+log.open("a").write(" ".join(a) + "\\n")
+if a[:1] == ["status"]:
+    print(json.dumps({{"BackendState": "Running", "Self": {{"DNSName": "desktop.tail1234.ts.net."}}}}))
+elif a[:2] == ["serve", "status"]:
+    port = flag.read_text() if flag.exists() else ""
+    print(json.dumps({{"Web": {{"desktop.tail1234.ts.net:443": {{"Handlers": {{"/": {{"Proxy": "http://127.0.0.1:" + port}}}}}}}}}} if port else {{}}))
+elif a[:2] == ["serve", "--bg"]:
+    flag.write_text(a[2])
+""")
+fake.chmod(0o755)
+probe2 = probe.replace("""    d = c.get("/api/node_link", headers={"Authorization": f"Bearer {s.auth_token}"}).json()
+    print(json.dumps(d))""", """    H = {"Authorization": f"Bearer {s.auth_token}"}
+    before = c.get("/api/node_link", headers=H).json()
+    shared = c.post("/api/node_link/share", headers=H).json()
+    after = c.get("/api/node_link", headers=H).json()
+    print(json.dumps([before, shared, after]))""")
+r = subprocess.run([sys.executable, "-c", probe2], env={**env, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+                   capture_output=True, text=True, timeout=120)
+assert r.returncode == 0, r.stdout + r.stderr
+before, shared, after = json.loads(r.stdout.strip().splitlines()[-1])
+assert before["can_share"] and not before["https"] and "Share over Tailscale" in before["problem"], before
+assert shared["ok"] and shared["serving"], shared
+assert after["server"] == "https://desktop.tail1234.ts.net" and after["https"] and not after["problem"], after
+calls = (bin_dir / "calls").read_text()
+assert "serve --bg" in calls and "funnel" not in calls, calls
+print("tailscale link OK")

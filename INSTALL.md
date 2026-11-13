@@ -666,6 +666,8 @@ A **node** is a tiny Edwin helper on another computer. It lets Edwin (running el
 - Already set up once (`edwin setup --mode node`)? Plain `edwin node` uses the saved address and token. `edwin node-task on|off|status` controls starting it at sign-in on Windows.
 - Then list its VPN profiles in that computer's `node.json` (section 9).
 
+**Where to get the address and token:** on the main Edwin, Settings → **Computers & VPN → Add a computer** shows both with Copy buttons. With Tailscale on that computer, press **Share over Tailscale** once: the address becomes `https://<pc>.<tailnet>.ts.net`, reachable only by your own Tailscale devices (not the internet), and because it's https the microphone works when you use Edwin from the other PC.
+
 If Edwin runs **on your desktop itself**, the desktop doesn't need a node — VPN control and scanning are built in. Your laptop would run a node pointed at the desktop (e.g. via Tailscale).
 
 ---

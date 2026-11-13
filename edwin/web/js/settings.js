@@ -1032,26 +1032,34 @@ async function computers(el, st) {
 
 // ── Link another PC (laptop) as a node: the two things its Setup.exe asks for ──
 function addComputerBox(st) {
-  const box = h("div", { class: "add-computer" },
-    h("p", {}, "On the other PC, run The-EDWIN-Protocol-Setup.exe, choose “Link this PC to my main Edwin (node)”, and copy in these two:"));
-  (async () => {
+  const box = h("div", { class: "add-computer" });
+  const fill = async () => {
+    box.replaceChildren(h("p", {}, "On the other PC, run The-EDWIN-Protocol-Setup.exe, choose “Link this PC to my main Edwin (node)”, and copy in these two:"));
     const l = await api("/api/node_link").catch(() => null);
     const server = l ? l.server : st.public_url;
     const tok = h("code", { class: "secret-link" }, "•••• hidden ••••");
     let shown = false;
     const reveal = h("button", { class: "btn small", onclick: () => { shown = !shown; tok.textContent = shown ? l.token : "•••• hidden ••••"; reveal.textContent = shown ? "Hide" : "Show"; } }, "Show");
+    const share = l && l.can_share ? h("button", { class: "btn small", onclick: async () => {
+      share.disabled = true; share.textContent = "Sharing…";
+      const r = await api("/api/node_link/share", { method: "POST" }).catch((e) => ({ ok: false, error: String(e) }));
+      if (r.ok) { toast("Edwin is shared on Tailscale", `https://${r.name} — only your own devices can reach it.`); fill(); }
+      else { toast("Couldn't share over Tailscale", r.error || "", "high", 12000); share.disabled = false; share.textContent = "Share over Tailscale"; }
+    } }, "Share over Tailscale") : null;
     box.append(
-      l && l.problem ? h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ " + l.problem) : null,
+      l && l.problem ? h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" },
+        h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ " + l.problem), share) : null,
       h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, h("b", {}, "Main Edwin's address"),
         h("code", {}, server),
         h("button", { class: "btn small", onclick: () => { copyText(server); toast("Address copied"); } }, "Copy")),
       l ? h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px" }, h("b", {}, "Access token"),
         tok, reveal,
         h("button", { class: "btn small", onclick: () => { copyText(l.token); toast("Access token copied", "Keep it private: it's the key to Edwin."); } }, "Copy")) : null,
-      h("p", { class: "tiny" }, "Then give the PC a name (e.g. laptop) and allow the Windows administrator prompt at the end, so Edwin can switch its WireGuard VPN. It appears in this list once it's connected."),
+      h("p", { class: "tiny" }, "Then give the PC a name (e.g. laptop) and allow the Windows administrator prompt at the end, so Edwin can switch its WireGuard VPN. It appears in this list once it's connected. On that PC, Edwin's shortcut opens this address; sign in once with the token."),
       h("details", {}, h("summary", { class: "tiny" }, "Mac / Linux, or by command"),
         h("div", { class: "copy" }, h("code", {}, `edwin node --server ${server} --token <access token> --name laptop --ble`))));
-  })();
+  };
+  fill();
   return box;
 }
 
