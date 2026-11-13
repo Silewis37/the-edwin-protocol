@@ -135,6 +135,25 @@ def _agent_or_404(slug: str) -> dict | None:
     return m
 
 
+# ── public legal pages for text-message registration (no sign-in; nothing private on them) ──
+@app.get("/legal/terms", response_class=HTMLResponse)
+async def legal_terms():
+    from . import legal
+    return HTMLResponse(legal.terms(edwin))
+
+
+@app.get("/legal/privacy", response_class=HTMLResponse)
+async def legal_privacy():
+    from . import legal
+    return HTMLResponse(legal.privacy(edwin))
+
+
+@app.get("/legal/sms", response_class=HTMLResponse)
+async def legal_sms():
+    from . import legal
+    return HTMLResponse(legal.sms(edwin))
+
+
 @app.get("/agent/{slug}", response_class=HTMLResponse)
 async def agent_page(slug: str, request: Request):
     _agent_or_404(slug)

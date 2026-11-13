@@ -78,6 +78,9 @@ class Settings:
     auto_funnel: bool = True                  # keep Tailscale Funnel on when the Public URL is a …ts.net address
     # Text messages (SMS/MMS on Edwin's phone number) — see edwin/sms.py
     sms_enabled: bool = True                  # answer texts sent to Edwin's number
+    sms_business_name: str = ""               # shown on /legal/terms, /legal/privacy and /legal/sms (A2P 10DLC)
+    sms_business_desc: str = ""
+    sms_contact_email: str = ""
     sms_unlock_minutes: int = 60              # after a texted PIN, how long that phone stays verified
     sms_auto_reply: bool = True               # unknown numbers get one polite "I've passed your message on" a day
     sms_per_hour: int = 30                    # texts Edwin may send per hour (protects against loops and cost)
