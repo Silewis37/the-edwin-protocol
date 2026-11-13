@@ -450,6 +450,39 @@ async def contacts_delete(cid: int, request: Request, person: str = ""):
     return {"ok": edwin.contacts.delete(_contact_owner(person), cid)}
 
 
+@app.get("/api/addresses")
+async def addresses_list(request: Request, person: str = ""):
+    authed(request)
+    pid = _contact_owner(person)
+    return {"person": edwin.people.get(pid)["name"], "addresses": edwin.addresses.list(pid)}
+
+
+@app.post("/api/addresses")
+async def addresses_save(request: Request):
+    """{person, name, address, note} saves (checked on the map); {person, name, remove: true} deletes."""
+    authed(request)
+    b = await request.json()
+    pid = _contact_owner(b.get("person", ""))
+    name = str(b.get("name") or "").strip()
+    if b.get("remove"):
+        return {"ok": edwin.addresses.remove(pid, name)}
+    if b.get("old_name") and b["old_name"] != name:
+        edwin.addresses.remove(pid, b["old_name"])
+    lat = lon = None
+    try:
+        from .tools.routes_tools import lookup
+        hit = await lookup(edwin, str(b.get("address") or ""), None)
+        if hit:
+            lat, lon = hit[0], hit[1]
+    except Exception:
+        pass
+    try:
+        row = edwin.addresses.save(pid, name, str(b.get("address") or ""), lat=lat, lon=lon, note=str(b.get("note") or ""))
+    except ValueError as ex:
+        return {"ok": False, "error": str(ex)}
+    return {"ok": True, "address": row, "found": lat is not None}
+
+
 @app.post("/api/contacts/import")
 async def contacts_import(request: Request, person: str = ""):
     authed(request)

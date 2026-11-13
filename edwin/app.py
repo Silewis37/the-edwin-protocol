@@ -60,6 +60,8 @@ class Edwin:
         self.access = Access(self)
         from .contacts import Contacts
         self.contacts = Contacts(self)
+        from .addresses import Addresses
+        self.addresses = Addresses(self)
         from .faceid import FaceID
         self.faceid = FaceID(self)
         from .vault import Vault

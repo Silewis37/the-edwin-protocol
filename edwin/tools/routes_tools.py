@@ -70,54 +70,78 @@ def fmt_dur(sec: float) -> str:
     return f"{m} min" if m < 60 else f"{m // 60} h {m % 60} min" if m % 60 else f"{m // 60} h"
 
 
+def phone_of(edwin: "Edwin", person) -> dict | None:
+    """The person's own tracked phone (for the owner, else the most recently updated one), if it has a fix."""
+    try:
+        devs = [d for d in edwin.presence.devices() if d["state"].get("lat") is not None]
+    except Exception:
+        return None
+    name = (getattr(person, "name", "") or "").lower()
+    mine = [d for d in devs if (d.get("owner") or "").lower() == name]
+    if not mine and getattr(person, "role", "") == "owner":
+        mine = devs
+    return max(mine, key=lambda d: d["state"].get("loc_ts", 0)) if mine else None
+
+
+async def lookup(edwin: "Edwin", q: str, near: tuple[float, float] | None) -> tuple[float, float, str] | None:
+    """An address or business → (lat, lon, name). OpenStreetMap first (biased towards `near`), then the
+    city-level geocoder."""
+    hit = await nominatim(edwin, q, near)
+    if not hit:
+        try:
+            hit = await edwin.geocode(q)
+        except Exception:
+            hit = None
+    return hit
+
+
+async def nominatim(edwin: "Edwin", q: str, near: tuple[float, float] | None) -> tuple[float, float, str] | None:
+    cache = edwin.db.kv_get("route_geocache", {}) or {}
+    key = f"{q.lower().strip()}|{round(near[0], 1) if near else ''},{round(near[1], 1) if near else ''}"
+    if key in cache:
+        return tuple(cache[key])  # type: ignore[return-value]
+    params = {"q": q, "format": "jsonv2", "limit": 1}
+    if near:   # prefer matches around the trip ("Starbucks" = a nearby one), without excluding farther ones
+        params.update({"viewbox": f"{near[1] - 0.6},{near[0] + 0.6},{near[1] + 0.6},{near[0] - 0.6}",
+                       "bounded": 0})
+    r = await edwin.http.get("https://nominatim.openstreetmap.org/search", params=params, timeout=15)
+    j = r.json() if r.status_code == 200 else []
+    await asyncio.sleep(NOMINATIM_PAUSE)   # Nominatim's fair-use limit: one request a second
+    if not j:
+        return None
+    out = (float(j[0]["lat"]), float(j[0]["lon"]), j[0].get("name") or j[0]["display_name"].split(",")[0])
+    cache[key] = list(out)
+    if len(cache) > 500:
+        cache = dict(list(cache.items())[-400:])
+    edwin.db.kv_set("route_geocache", cache)
+    return out
+
+
 def tools(edwin: "Edwin") -> list[Tool]:
     def dist(m: float) -> str:
         return f"{m / 1609.344:.1f} mi" if edwin.settings.units == "imperial" else f"{m / 1000:.1f} km"
-
-    def my_phone(ctx) -> dict | None:
-        """The speaker's own tracked phone (or, for the owner, the most recently updated one), if it has a fix."""
-        try:
-            devs = [d for d in edwin.presence.devices() if d["state"].get("lat") is not None]
-        except Exception:
-            return None
-        name = (ctx.person.name or "").lower()
-        mine = [d for d in devs if (d.get("owner") or "").lower() == name]
-        if not mine and ctx.person.role == "owner":
-            mine = devs
-        return max(mine, key=lambda d: d["state"].get("loc_ts", 0)) if mine else None
-
-    async def nominatim(q: str, near: tuple[float, float] | None) -> tuple[float, float, str] | None:
-        cache = edwin.db.kv_get("route_geocache", {}) or {}
-        key = f"{q.lower().strip()}|{round(near[0], 1) if near else ''},{round(near[1], 1) if near else ''}"
-        if key in cache:
-            return tuple(cache[key])  # type: ignore[return-value]
-        params = {"q": q, "format": "jsonv2", "limit": 1}
-        if near:   # prefer matches around the trip ("Starbucks" = a nearby one), without excluding farther ones
-            params.update({"viewbox": f"{near[1] - 0.6},{near[0] + 0.6},{near[1] + 0.6},{near[0] - 0.6}",
-                           "bounded": 0})
-        r = await edwin.http.get("https://nominatim.openstreetmap.org/search", params=params, timeout=15)
-        j = r.json() if r.status_code == 200 else []
-        await asyncio.sleep(NOMINATIM_PAUSE)   # Nominatim's fair-use limit: one request a second
-        if not j:
-            return None
-        out = (float(j[0]["lat"]), float(j[0]["lon"]), j[0].get("name") or j[0]["display_name"].split(",")[0])
-        cache[key] = list(out)
-        if len(cache) > 500:
-            cache = dict(list(cache.items())[-400:])
-        edwin.db.kv_set("route_geocache", cache)
-        return out
 
     async def resolve(text: str, ctx, near) -> dict:
         """A stop → {label, lat, lon, link (what goes in the Google link; None = 'your location')}."""
         t = (text or "").strip()
         low = t.lower()
         if not t or low in HERE:
-            d = my_phone(ctx)
+            d = phone_of(edwin, ctx.person)
             if d:
                 st = d["state"]
                 return {"label": "your location", "lat": st["lat"], "lon": st["lon"], "link": None, "here": True}
             raise ValueError("I don't know where you are right now (no tracked phone has a location). Tell me the "
                              "starting address, or set up OwnTracks in Settings → Presence.")
+        pid = edwin.contacts.owner_of(ctx.person)
+        saved = edwin.addresses.find(pid, t)
+        if saved:
+            if saved.get("lat") is not None:
+                return {"label": saved["name"], "lat": saved["lat"], "lon": saved["lon"], "link": saved["address"]}
+            hit = await lookup(edwin, saved["address"], near)
+            if not hit:
+                raise ValueError(f"I couldn't find your saved address for {saved['name']} ({saved['address']}) on "
+                                 "the map. Check it in Settings → Contacts → Saved addresses.")
+            return {"label": saved["name"], "lat": hit[0], "lon": hit[1], "link": saved["address"]}
         if low in ("home", "my house", "the house"):
             lat, lon, _ = await edwin.home_coords()
             return {"label": "Home", "lat": lat, "lon": lon, "link": f"{lat:.6f},{lon:.6f}"}
@@ -128,12 +152,12 @@ def tools(edwin: "Edwin") -> list[Tool]:
         m = re.match(r"^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)\s*$", t)
         if m:
             return {"label": t, "lat": float(m.group(1)), "lon": float(m.group(2)), "link": t}
-        hit = await nominatim(t, near)
-        if not hit:
-            try:
-                hit = await edwin.geocode(t)
-            except Exception:
-                hit = None
+        ca = edwin.addresses.contact_address(pid, t)
+        if ca:
+            hit = await lookup(edwin, ca[1], near)
+            if hit:
+                return {"label": ca[0], "lat": hit[0], "lon": hit[1], "link": ca[1]}
+        hit = await lookup(edwin, t, near)
         if not hit:
             raise ValueError(f"I couldn't find “{t}”. Try a full address or add the town.")
         return {"label": t if len(t) <= 40 else hit[2], "lat": hit[0], "lon": hit[1], "link": t}
@@ -162,7 +186,7 @@ def tools(edwin: "Edwin") -> list[Tool]:
             return f"That's too many stops for one Google Maps route (at most {MAX_STOPS - 1} in between). Split it in two."
         origin_in = str(a.get("origin") or "").strip()
         if not origin_in:
-            ph = my_phone(ctx)
+            ph = phone_of(edwin, ctx.person)
             origin_in = "here" if ph and time.time() - ph["state"].get("loc_ts", 0) < 3600 else "home"
         try:
             origin = await resolve(origin_in, ctx, None)
@@ -228,7 +252,8 @@ def tools(edwin: "Edwin") -> list[Tool]:
              "several stops (errands, deliveries, a road trip), by car, bike, walking or transit. Gives distance, "
              "travel time per leg and in total, the best order of stops (optimize=true), when to leave to arrive by a "
              "time, and the link. Places: an address, a business ('Home Depot' finds one near the route), 'home', a "
-             "saved place (Work, Gym), or 'here' for the person's phone location. origin defaults to where they are "
+             "saved address or place (Mom's, Work, Gym), a contact's address ('John's house'), or 'here' for the person's phone "
+             "location (save new ones with address_save). origin defaults to where they are "
              "(else home). To send the route, pass the link to sms_send, email_send, telegram_send or notify.",
              schema({"destination": {"type": "string"},
                      "stops": {"type": "array", "items": {"type": "string"},

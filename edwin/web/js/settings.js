@@ -215,6 +215,43 @@ async function contactsTab(el, st) {
         } }, "Save"), h("button", { class: "btn small", onclick: () => { form.innerHTML = ""; } }, "Cancel"))));
   }
   load();
+  el.append(savedAddresses());
+}
+
+// ── Saved addresses (each person's own; "route to Mom's") ───────
+function savedAddresses() {
+  const box = h("div", { style: "margin-top:22px" });
+  const list = h("div", { class: "ct-table" }), form = h("div");
+  const map = (a) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.lat != null ? `${a.lat},${a.lon}` : a.address)}`;
+  async function load() {
+    const d = await api(`/api/addresses?person=${encodeURIComponent(contactsFor)}`).catch(() => ({ addresses: [] }));
+    list.innerHTML = "";
+    if (!d.addresses.length) list.append(h("p", { class: "tiny" }, `${contactsFor} has no saved addresses yet. Add one here, or say “Edwin, save this address as the shop: 400 Main St, Raleigh” or “save where I am as Grandma's”.`));
+    for (const a of d.addresses) list.append(h("div", { class: "ct-row" },
+      h("div", {}, h("b", {}, a.name), h("div", { class: "tiny" }, a.address + (a.note ? ` · ${a.note}` : "") + (a.lat == null ? " · ⚠ not found on the map" : ""))),
+      h("div", { class: "row", style: "gap:6px" },
+        h("a", { class: "btn small", href: map(a), target: "_blank", rel: "noopener" }, "Map ↗"),
+        h("button", { class: "btn small", onclick: () => edit(a) }, "Edit"),
+        h("button", { class: "btn small danger", onclick: async () => { if (!confirm(`Remove ${a.name}?`)) return; await api("/api/addresses", { method: "POST", body: { person: contactsFor, name: a.name, remove: true } }); load(); } }, "Remove"))));
+  }
+  function edit(a) {
+    const v = { name: a.name || "", address: a.address || "", note: a.note || "" };
+    const inp = (k, label, ph) => h("div", { class: "field" }, h("label", {}, label), h("input", { value: v[k], placeholder: ph, oninput: (e) => v[k] = e.target.value }));
+    form.innerHTML = "";
+    form.append(h("div", { class: "ct-form" }, h("h3", {}, a.name ? `Edit ${a.name}` : `New address for ${contactsFor}`),
+      h("div", { class: "fields" }, inp("name", "Name", "Mom's, the shop, Ana's school…"), inp("address", "Address", "12 Oak St, Cary NC"), inp("note", "Note (optional)", "gate code, which door, parking…")),
+      h("div", { class: "row", style: "gap:8px;margin-top:10px" },
+        h("button", { class: "btn primary small", onclick: async () => {
+          const r = await api("/api/addresses", { method: "POST", body: { ...v, person: contactsFor, old_name: a.name } });
+          if (!r.ok) return toast("Couldn't save", r.error, "high");
+          form.innerHTML = ""; toast("Saved", r.found ? r.address.name : `${r.address.name} — not found on the map; check the spelling or add the town`, r.found ? "normal" : "high"); load();
+        } }, "Save"), h("button", { class: "btn small", onclick: () => { form.innerHTML = ""; } }, "Cancel"))));
+  }
+  box.append(h("h3", {}, "Saved addresses"),
+    h("p", { class: "tiny" }, "Named addresses for routes and directions: “route to Mom's”, “text me directions to the shop”. Contacts' addresses work too (“directions to John's”)."),
+    h("button", { class: "btn small primary", onclick: () => edit({}) }, "Add address"), form, list);
+  load();
+  return box;
 }
 
 // ── Passwords (each person's own vault) ─────────────────────────
