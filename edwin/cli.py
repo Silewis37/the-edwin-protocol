@@ -97,6 +97,32 @@ def _message(text: str, title: str = "The E.D.W.I.N. Protocol", ask: bool = Fals
 
 
 def cmd_window(a) -> None:
+    """The node's shortcut runs this with pythonw (no console): never fail silently — log the error to
+    ~/.edwin/window.log and show it in a message box."""
+    try:
+        _window(a)
+    except Exception as ex:
+        import traceback
+        logf = Path.home() / ".edwin" / "window.log"
+        try:
+            logf.parent.mkdir(parents=True, exist_ok=True)
+            with logf.open("a", encoding="utf-8") as f:
+                f.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} Edwin {_installed_version()}\n")
+                traceback.print_exc(file=f)
+        except Exception:
+            pass
+        _message(f"Edwin couldn't open: {type(ex).__name__}: {ex}\n\nDetails: {logf}", "Edwin couldn't open")
+
+
+def _installed_version() -> str:
+    try:
+        from .updater import _read_version
+        return _read_version()
+    except Exception:
+        return "?"
+
+
+def _window(a) -> None:
     """Edwin in his own app window. On a node PC that's the main Edwin it's linked to (its saved address and token),
     signed in with its own window profile, and only when both PCs run the same version; elsewhere it's this
     computer's Edwin."""
@@ -147,9 +173,15 @@ def cmd_window(a) -> None:
         return
     profile = Path.home() / ".edwin" / "app-window"      # remembers the sign-in and the microphone permission
     profile.mkdir(parents=True, exist_ok=True)
-    subprocess.Popen([exe, f"--app={target}", f"--user-data-dir={profile}", "--window-size=1440,900",
-                      "--no-first-run", "--no-default-browser-check"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pr = subprocess.Popen([exe, f"--app={target}", f"--user-data-dir={profile}", "--window-size=1440,900",
+                           "--no-first-run", "--no-default-browser-check"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        code = pr.wait(5)
+    except Exception:
+        return                                           # still running: the window is open
+    if code:                                             # the browser quit with an error: use the normal browser
+        webbrowser.open(target)
 
 
 def _setup_logging(s) -> Path:
@@ -546,8 +578,24 @@ def cmd_node(a) -> None:
     if not server or not token:
         sys.exit("✘ This computer isn't set up as a node yet: run `edwin setup --mode node`, or pass --server and --token.")
     ble = a.ble or (not a.server and bool(saved.get("ble")))
-    asyncio.run(run_node(server, token, a.name or saved.get("name"), ble, a.interval,
-                         Path(a.config) if a.config else None))
+    if sys.stdout is None or "pythonw" in Path(sys.executable).name.lower():
+        # run at sign-in with no console: keep what it says (and why it stopped) in ~/.edwin/node.log
+        logf = Path.home() / ".edwin" / "node.log"
+        logf.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if logf.stat().st_size > 1_000_000:
+                logf.replace(logf.with_suffix(".log.1"))
+        except OSError:
+            pass
+        sys.stdout = sys.stderr = open(logf, "a", encoding="utf-8", buffering=1)
+        print(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} node starting (Edwin {_installed_version()})")
+    try:
+        asyncio.run(run_node(server, token, a.name or saved.get("name"), ble, a.interval,
+                             Path(a.config) if a.config else None))
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        raise
 
 
 def cmd_node_task(a) -> None:

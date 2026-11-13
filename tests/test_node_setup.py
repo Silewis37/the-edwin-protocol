@@ -233,3 +233,12 @@ log.clear(); disk["v"] = "99.0.0"          # updated by its window already: just
 mismatch("99.0.0")
 assert log == ["relaunch"], log
 print("node self-update OK")
+
+# the sign-in task must run on a laptop on battery and never time out (Windows' defaults kept it off)
+from edwin import node_task
+x = node_task._task_xml(True)
+for must in ("<DisallowStartIfOnBatteries>false", "<StopIfGoingOnBatteries>false", "<ExecutionTimeLimit>PT0S",
+             "<RunLevel>HighestAvailable", "<Arguments>-m edwin node</Arguments>", "<RestartOnFailure>"):
+    assert must in x, must
+assert "<RunLevel>LeastPrivilege" in node_task._task_xml(False)
+print("node task OK")

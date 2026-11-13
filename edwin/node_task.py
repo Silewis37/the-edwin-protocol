@@ -92,35 +92,80 @@ def status() -> str:
     return f"The node starts at sign-in (task '{TASK}', now: {state})."
 
 
+def _task_xml(highest: bool) -> str:
+    """The sign-in task, as Task Scheduler XML: schtasks' own options can't switch off Windows' defaults of
+    "only start on AC power", "stop on battery" and "stop after 3 days", which kept the node off on a laptop."""
+    from xml.sax.saxutils import escape
+    user = escape(f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".lstrip("\\"))
+    exe = escape(str(_pythonw()))
+    wd = escape(str(Path(__file__).resolve().parent.parent))
+    return f"""<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Edwin node: lets your main Edwin switch this PC's VPN, launch its apps and sense your phones.</Description></RegistrationInfo>
+  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType>
+    <RunLevel>{"HighestAvailable" if highest else "LeastPrivilege"}</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+    <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>-m edwin node</Arguments>
+    <WorkingDirectory>{wd}</WorkingDirectory></Exec></Actions>
+</Task>
+"""
+
+
+def _xml_file(highest: bool) -> str:
+    fd, path = tempfile.mkstemp(prefix="edwin-node-", suffix=".xml")
+    with os.fdopen(fd, "w", encoding="utf-16") as f:          # Task Scheduler wants UTF-16 with a BOM
+        f.write(_task_xml(highest))
+    return path
+
+
 def start_at_login() -> str:
     """Create (or replace) the sign-in task and start the node now."""
     if not _windows():
         return status()
-    tr = f'\\"{_pythonw()}\\" -m edwin node'
-    create = f'schtasks /Create /F /TN "{TASK}" /TR "{tr}" /SC ONLOGON'
+    xml_hi, xml_lo = _xml_file(True), _xml_file(False)
     script = _script([
         f'schtasks /End /TN "{TASK}" >nul 2>&1',             # stop an older node so it restarts with this version
-        f"{create} /RL HIGHEST >nul",
+        f'schtasks /Create /F /TN "{TASK}" /XML "{xml_hi}" >nul',
         "if errorlevel 1 exit /b 1",
         f'schtasks /Run /TN "{TASK}" >nul',
         "exit /b 0",
     ])
     try:
         code = _run_elevated(script)
+        if code == 0:
+            return "✔ The node starts at sign-in as administrator (needed for WireGuard), and it's running now."
+        # declined or failed: still start at sign-in, just without administrator rights
+        _schtasks("/End", "/TN", TASK)
+        r = _schtasks("/Create", "/F", "/TN", TASK, "/XML", xml_lo)
+        if r.returncode == 0:
+            _schtasks("/Run", "/TN", TASK)
+            return ("⚠ The node starts at sign-in and is running, but without administrator rights, so it can't "
+                    "switch WireGuard tunnels. To fix that, run `edwin node-task on` again and choose Yes in the "
+                    "Windows prompt.")
+        return f"✘ Couldn't create the sign-in task: {(r.stderr or r.stdout).strip()[:200]}"
     finally:
-        try:
-            os.remove(script)
-        except OSError:
-            pass
-    if code == 0:
-        return "✔ The node starts at sign-in as administrator (needed for WireGuard), and it's running now."
-    # declined or failed: still start at sign-in, just without administrator rights
-    r = subprocess.run(f"{create}", shell=True, capture_output=True, text=True, creationflags=_NO_WINDOW)
-    if r.returncode == 0:
-        _schtasks("/Run", "/TN", TASK)
-        return ("⚠ The node starts at sign-in and is running, but without administrator rights, so it can't switch "
-                "WireGuard tunnels. To fix that, run `edwin node-task on` again and choose Yes in the Windows prompt.")
-    return f"✘ Couldn't create the sign-in task: {(r.stderr or r.stdout).strip()[:200]}"
+        for f in (script, xml_hi, xml_lo):
+            try:
+                os.remove(f)
+            except OSError:
+                pass
 
 
 def remove() -> str:
