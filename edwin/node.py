@@ -231,8 +231,27 @@ def _vkey(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
 
 
+STATUS_FILE = Path.home() / ".edwin" / "node-status.json"
+RESTART_CODE = 3        # "start me again on the new code" (to the tray that supervises this node)
+
+
+def node_status(state: str, **extra) -> None:
+    """What the node is doing, for its tray icon: connecting | connected | offline | updating | main_behind."""
+    import time
+    try:
+        STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STATUS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"state": state, "version": __version__, "pid": os.getpid(), "ts": time.time(),
+                                   **extra}), encoding="utf-8")
+        tmp.replace(STATUS_FILE)
+    except OSError:
+        pass
+
+
 def _relaunch() -> None:
     """Start this node again on the code now on disk, then end this (old) process."""
+    if os.environ.get("EDWIN_NODE_SUPERVISED"):
+        os._exit(RESTART_CODE)          # the tray restarts us (and itself) on the new code
     exe = sys.executable
     w = Path(exe).with_name("pythonw.exe")
     if os.name == "nt" and w.exists():
@@ -251,10 +270,12 @@ async def _version_mismatch(main: str) -> float:
         print(f"Edwin {disk} is installed (this node still runs {__version__}): restarting on it.")
         _relaunch()
     if _vkey(__version__) > _vkey(main):
+        node_status("main_behind", main_version=main)
         print(f"The main Edwin is on v{main}, this PC on v{__version__}: update the main Edwin "
               "(Settings → Plugins & updates there). Retrying in 5 minutes.")
         return 300
     print(f"The main Edwin is on v{main}, this PC on v{__version__}: updating this PC …")
+    node_status("updating", main_version=main)
     try:
         msg = await asyncio.to_thread(updater.update_node)
         print(msg)
@@ -283,6 +304,7 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
           f" Bluetooth {'on' if ble else 'off'})")
     while True:
         try:
+            node_status("connecting", server=server, name=cfg["name"])
             async with websockets.connect(url, max_size=20_000_000, ping_interval=25) as ws:
                 await ws.send(json.dumps({"type": "node_hello", "name": cfg["name"], "system": SYSTEM,
                                           "vpn": [p["name"] for p in vpn.profiles], "apps": True,
@@ -308,6 +330,7 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
                             res = await handle_command(vpn, m)
                             await ws.send(json.dumps({"type": "node_result", "id": m["id"], "result": res}))
                         elif m.get("type") == "node_devices":
+                            node_status("connected", server=server, name=cfg["name"])
                             devices = m.get("devices", [])
                         elif m.get("type") == "node_version":
                             raise VersionMismatch(m.get("main", ""))
@@ -316,5 +339,6 @@ async def run_node(server: str, token: str, name: str | None, ble: bool, interva
         except VersionMismatch as vm:
             await asyncio.sleep(await _version_mismatch(vm.main))
         except Exception as ex:
-            print(f"connection lost ({type(ex).__name__}); retrying in 10s")
+            print(f"connection lost ({type(ex).__name__}: {ex}); retrying in 10s")
+            node_status("offline", server=server, name=cfg["name"], error=f"{type(ex).__name__}: {ex}"[:200])
             await asyncio.sleep(10)

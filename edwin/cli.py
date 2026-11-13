@@ -877,6 +877,8 @@ def main() -> None:
     su.add_argument("--ble", action=argparse.BooleanOptionalAction, default=None,
                     help="node mode: scan Bluetooth for phones")
     su.set_defaults(fn=cmd_setup)
+    sub.add_parser("node-tray", help="node PCs: run the node with a tray icon that keeps it running (sign-in task)"
+                   ).set_defaults(fn=lambda a: __import__("edwin.node_tray", fromlist=["x"]).run_node_tray())
     sub.add_parser("window", help="open Edwin in his own app window (on a node PC: the main Edwin it's linked to)"
                    ).set_defaults(fn=cmd_window)
     nt = sub.add_parser("node-task", help="Windows: start this node at sign-in, as administrator for WireGuard: "

@@ -5,7 +5,7 @@ privileges". Creating, stopping or deleting such a task needs administrator righ
 elevated, Windows shows one UAC prompt for all the steps together. If that's declined, the node still starts at
 sign-in without administrator rights (phone presence and apps work; VPN switching doesn't) and says so.
 
-The task runs `pythonw -m edwin node` with no arguments: the node reads its address and token from
+The task runs `pythonw -m edwin node-tray` (the node plus its tray icon, which keeps it running): the node reads its address and token from
 ~/.edwin/node-run.json (written by `edwin setup --mode node` or the Setup.exe), so the token never sits in the task.
 """
 from __future__ import annotations
@@ -122,7 +122,7 @@ def _task_xml(highest: bool) -> str:
     <Priority>7</Priority>
     <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
   </Settings>
-  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>-m edwin node</Arguments>
+  <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>-m edwin node-tray</Arguments>
     <WorkingDirectory>{wd}</WorkingDirectory></Exec></Actions>
 </Task>
 """

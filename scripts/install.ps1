@@ -73,7 +73,7 @@ $VPy = Join-Path $Root ".venv\Scripts\python.exe"
 Step "Installing Edwin and its libraries (a few minutes the first time)"
 & $VPy -m pip install -e . --quiet
 if ($Mode -eq "node") {
-  & $VPy -m pip install websockets bleak --quiet
+  & $VPy -m pip install websockets bleak "pystray>=0.19" "Pillow>=10.0" --quiet
 } else {
   & $VPy -m pip install -r requirements.txt --quiet
   Step "Installing the web browser engine Edwin uses"

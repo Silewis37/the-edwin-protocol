@@ -206,7 +206,8 @@ def reinstall(node: bool = False) -> None:
     if node:
         # a node PC only needs Edwin's own package plus websockets and Bluetooth: no voice engines, browser engine
         # or HUD shortcuts (its shortcut opens the main Edwin's window and must stay that way)
-        subprocess.run([py, "-m", "pip", "install", "-q", "websockets", "bleak"], check=False)
+        subprocess.run([py, "-m", "pip", "install", "-q", "websockets", "bleak", "pystray>=0.19", "Pillow>=10.0"],
+                       check=False)
         return
     req = ROOT / "requirements.txt"
     if req.exists():

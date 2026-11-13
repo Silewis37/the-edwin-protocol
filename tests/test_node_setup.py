@@ -238,7 +238,7 @@ print("node self-update OK")
 from edwin import node_task
 x = node_task._task_xml(True)
 for must in ("<DisallowStartIfOnBatteries>false", "<StopIfGoingOnBatteries>false", "<ExecutionTimeLimit>PT0S",
-             "<RunLevel>HighestAvailable", "<Arguments>-m edwin node</Arguments>", "<RestartOnFailure>"):
+             "<RunLevel>HighestAvailable", "<Arguments>-m edwin node-tray</Arguments>", "<RestartOnFailure>"):
     assert must in x, must
 assert "<RunLevel>LeastPrivilege" in node_task._task_xml(False)
 print("node task OK")
@@ -246,7 +246,20 @@ print("node task OK")
 # pythonw (the node's shortcut / sign-in task) has no console: sys.stdout and sys.stderr are None.
 # Everything the node and its window import must load like that.
 r = subprocess.run([sys.executable, "-c", "import sys; sys.stdout = sys.stderr = None\n"
-                    "import edwin.setup_wizard, edwin.cli, edwin.node, edwin.node_task, edwin.updater\n"
+                    "import edwin.setup_wizard, edwin.cli, edwin.node, edwin.node_task, edwin.updater, edwin.node_tray\n"
                     "open(sys.argv[1], 'w').write('ok')", str(home / "pyw.txt")], env=env, capture_output=True, text=True)
 assert r.returncode == 0 and (home / "pyw.txt").read_text() == "ok", r.stderr
 print("no-console OK")
+
+# the node's tray: status file → icon colour and tooltip
+from edwin import node_tray
+st = {"state": "connected", "server": "https://samueldesktop.tail1.ts.net", "name": "laptop", "version": "1.2.3"}
+assert node_tray.describe(st, True) == ("ok", "Edwin node v1.2.3 — Linked to samueldesktop as 'laptop'")
+assert node_tray.describe({**st, "state": "offline", "error": "timeout"}, True)[0] == "down"
+assert node_tray.describe({**st, "state": "updating", "main_version": "9.9.9"}, True)[0] == "starting"
+assert node_tray.describe(st, False)[0] == "down"           # the node process isn't running
+# an updated node asks its supervisor to restart instead of spawning a second copy
+r = subprocess.run([sys.executable, "-c", "import edwin.node as n; n._relaunch()"],
+                   env={**env, "EDWIN_NODE_SUPERVISED": "1"}, capture_output=True, text=True, timeout=60)
+assert r.returncode == node_tray.RESTART_CODE, r.returncode
+print("node tray OK")
