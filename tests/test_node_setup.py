@@ -80,3 +80,24 @@ nsi = (ROOT / "packaging/windows/edwin.nsi").read_text()
 assert "Page custom ModePage" in nsi and "Page custom NodePage" in nsi and "EDWIN_NODE_TOKEN" in nsi
 assert "-Token" not in nsi and "$NodeToken`" not in nsi
 print("node setup OK")
+
+# the main Edwin shows what the node's Setup asks for (Settings → Computers & VPN → Add a computer)
+probe = """
+import os, tempfile, json
+os.environ.update({"EDWIN_DATA_DIR": tempfile.mkdtemp(), "ANTHROPIC_API_KEY": "sk-test", "EDWIN_STT_PROVIDER": "browser",
+                   "EDWIN_SPEAKER_ID": "false", "EDWIN_TTS_PROVIDER": "browser", "EDWIN_PRESENCE_LAN_SCAN": "false"})
+from fastapi.testclient import TestClient
+from edwin.config import load_settings
+from edwin.server import app
+s = load_settings()
+with TestClient(app) as c:
+    assert c.get("/api/node_link").status_code in (401, 403)
+    d = c.get("/api/node_link", headers={"Authorization": f"Bearer {s.auth_token}"}).json()
+    print(json.dumps(d))
+"""
+r = subprocess.run([sys.executable, "-c", probe], env=env, capture_output=True, text=True, timeout=120)
+d = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 else None
+assert d and d["token"] and d["server"].startswith("http") and d["problem"], r.stdout + r.stderr
+js = (ROOT / "edwin/web/js/settings.js").read_text()
+assert "/api/node_link" in js and "addComputerBox" in js
+print("node link OK")

@@ -1247,6 +1247,21 @@ async def app_link(request: Request):
             "public": bool(edwin.settings.public_base_url), "problem": edwin.phone_link_problem()}
 
 
+@app.get("/api/node_link")
+async def node_link(request: Request):
+    """What another PC's Setup.exe asks for in node mode: this Edwin's address and access token
+    (shown in Settings → Computers & VPN → Add a computer)."""
+    authed(request)
+    base = edwin.public_url()
+    problem = ""
+    if not edwin.settings.public_base_url and edwin.settings.host in ("127.0.0.1", "localhost", "::1"):
+        problem = ("Other computers can't reach this Edwin yet. Install Tailscale on both computers, run "
+                   "`tailscale serve --bg 8750` here, and paste the https://…ts.net address into Settings → General → "
+                   "Public URL.")
+    return {"server": base, "token": edwin.settings.auth_token, "https": base.startswith("https://"),
+            "problem": problem}
+
+
 @app.get("/api/phone/contact.vcf")
 async def phone_contact(request: Request):
     """Edwin as a phone contact: name, his number and his photo. Opening it on a phone offers 'Add contact'."""

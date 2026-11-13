@@ -1023,15 +1023,36 @@ async function computers(el, st) {
         h("td", {}, h("div", { class: "row" }, h("button", { class: "btn small", onclick: act("connect") }, "Connect"), h("button", { class: "btn small", onclick: act("disconnect") }, "Disconnect"), mins))));
     }
   }
-  const server = st.public_url;
-  el.append(h("h3", {}, "Add a computer"),
-    h("p", {}, "On the other computer, install Edwin with the installer and choose “Node”, or run:"),
-    h("div", { class: "copy" }, h("code", {}, `edwin node --server ${server} --token <your access token> --name laptop --ble`)),
-    h("p", { class: "tiny" }, "Find your access token by running `edwin token` on this machine."),
+  el.append(h("h3", {}, "Add a computer"), addComputerBox(st),
     h("h3", {}, "Permissions & defaults"), fields(field("vpn_min_role", "Who may switch VPNs", "select", { options: [["owner", "Owner only"], ["member", "Owner and members"]] }),
       field("apps_min_role", "Who may launch/close apps", "select", { options: [["member", "Owner and members"], ["owner", "Owner only"]] }),
       field("default_computer", "Launch apps on (when no computer is named)", "text", { placeholder: "automatic", help: "e.g. desktop. Automatic = this computer if it has a screen, otherwise your only node." }),
       field("node_name", "Name of this computer", "text", { placeholder: "desktop" })), saveBar());
+}
+
+// ── Link another PC (laptop) as a node: the two things its Setup.exe asks for ──
+function addComputerBox(st) {
+  const box = h("div", { class: "add-computer" },
+    h("p", {}, "On the other PC, run The-EDWIN-Protocol-Setup.exe, choose “Link this PC to my main Edwin (node)”, and copy in these two:"));
+  (async () => {
+    const l = await api("/api/node_link").catch(() => null);
+    const server = l ? l.server : st.public_url;
+    const tok = h("code", { class: "secret-link" }, "•••• hidden ••••");
+    let shown = false;
+    const reveal = h("button", { class: "btn small", onclick: () => { shown = !shown; tok.textContent = shown ? l.token : "•••• hidden ••••"; reveal.textContent = shown ? "Hide" : "Show"; } }, "Show");
+    box.append(
+      l && l.problem ? h("p", { class: "tiny", style: "color:var(--gold)" }, "⚠ " + l.problem) : null,
+      h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap" }, h("b", {}, "Main Edwin's address"),
+        h("code", {}, server),
+        h("button", { class: "btn small", onclick: () => { copyText(server); toast("Address copied"); } }, "Copy")),
+      l ? h("div", { class: "row", style: "gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px" }, h("b", {}, "Access token"),
+        tok, reveal,
+        h("button", { class: "btn small", onclick: () => { copyText(l.token); toast("Access token copied", "Keep it private: it's the key to Edwin."); } }, "Copy")) : null,
+      h("p", { class: "tiny" }, "Then give the PC a name (e.g. laptop) and allow the Windows administrator prompt at the end, so Edwin can switch its WireGuard VPN. It appears in this list once it's connected."),
+      h("details", {}, h("summary", { class: "tiny" }, "Mac / Linux, or by command"),
+        h("div", { class: "copy" }, h("code", {}, `edwin node --server ${server} --token <access token> --name laptop --ble`))));
+  })();
+  return box;
 }
 
 // ── Protocols ────────────────────────────────────────────────────
