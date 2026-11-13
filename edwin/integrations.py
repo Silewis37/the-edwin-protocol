@@ -70,8 +70,11 @@ CATALOG: list[Integration] = [
                 "Encyclopedia summaries in any language and dictionary definitions with pronunciation.",
                 tools_hint="“Who was Nikola Tesla?” · “Define ‘sesquipedalian’”"),
     Integration("maps", "Maps & commute", "Everyday",
-                "Address lookup, distance and typical drive/bike/walk times (OpenStreetMap, OSRM). No live traffic.",
-                tools_hint="“How long to drive to Charlotte?” · “Where is 1600 Pennsylvania Ave?”"),
+                "Address lookup, distance and typical drive/bike/walk times, and route planning with several stops, "
+                "the best order, when to leave, and a Google Maps link you can text or email (OpenStreetMap, OSRM). "
+                "No live traffic in the times; the Google Maps link shows it.",
+                tools_hint="“How long to drive to Charlotte?” · “Plan a route to Lowe's, the bank and Costco and text it to me” · "
+                           "“When do I leave to be at the airport by 6?”"),
     Integration("world", "World & sky", "Everyday",
                 "Public holidays (Nager.Date), earthquakes (USGS), ISS position, NASA picture of the day, aircraft "
                 "overhead (OpenSky).",

@@ -111,6 +111,7 @@ Every installer gets Python and Edwin's libraries for you (a few minutes, needs 
 - Gmail, Calendar and Sheets across **several Google accounts**
 - **QuickBooks** reports (read-only; it can never move money)
 - Reminders, lists, tracking with charts, price and website watchers
+- **Route planning**: several stops in the best order, when to leave, and a **Google Maps link** he can text or email you ("plan a route to Lowe's, the bank and Costco and text it to me")
 - **Morning brief** waiting on the HUD: calendar, weather, overnight mail, texts and calls, one-tap suggestions
 - **Automations**: "whenever my bank emails me, summarise it and text me" · "if it'll rain tomorrow, tell everyone at 7" · "when Ana leaves work, turn on the porch light"
 - **Protocols**: welcome home, diagnostics, situation report, your own

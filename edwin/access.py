@@ -30,7 +30,7 @@ AREAS: dict[str, dict] = {
                  "tools": {"get_time", "hud_display", "artifact_create", "persona_set", "weather", "weather_alerts",
                            "air_quality", "sports_scores", "sports_team", "sports_standings", "sports_news", "stock_quote",
                            "stock_history", "crypto_price", "currency_convert", "news_headlines", "hacker_news",
-                           "wikipedia", "define_word", "geocode", "drive_time", "holidays", "earthquakes",
+                           "wikipedia", "define_word", "geocode", "drive_time", "route_plan", "holidays", "earthquakes",
                            "iss_location", "nasa_apod", "aircraft_overhead", "tv_schedule", "audio_overview",
                            "conversation_clear", "standby", "mode_set", "ask_agent", "memory_save", "memory_search", "memory_forget",
                            "memory_update", "morning_brief", "hud_customize"}},
