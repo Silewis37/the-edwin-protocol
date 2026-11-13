@@ -83,6 +83,27 @@ def open_window(s, app: bool) -> None:
         webbrowser.open(target)
 
 
+def cmd_window(a) -> None:
+    """Edwin in his own app window. On a node PC that's the main Edwin it's linked to (its saved address and token),
+    signed in with its own window profile; elsewhere it's this computer's Edwin."""
+    import subprocess
+    from .setup_wizard import load_node_run
+    node = load_node_run()
+    if not node.get("server"):
+        open_window(load_settings(), app=True)
+        return
+    target = f"{node['server'].rstrip('/')}/?token={node.get('token', '')}"
+    exe = _find_app_browser()
+    if not exe:
+        webbrowser.open(target)
+        return
+    profile = Path.home() / ".edwin" / "app-window"      # remembers the sign-in and the microphone permission
+    profile.mkdir(parents=True, exist_ok=True)
+    subprocess.Popen([exe, f"--app={target}", f"--user-data-dir={profile}", "--window-size=1440,900",
+                      "--no-first-run", "--no-default-browser-check"],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def _setup_logging(s) -> Path:
     import logging
     from logging.handlers import RotatingFileHandler
@@ -760,6 +781,8 @@ def main() -> None:
     su.add_argument("--ble", action=argparse.BooleanOptionalAction, default=None,
                     help="node mode: scan Bluetooth for phones")
     su.set_defaults(fn=cmd_setup)
+    sub.add_parser("window", help="open Edwin in his own app window (on a node PC: the main Edwin it's linked to)"
+                   ).set_defaults(fn=cmd_window)
     nt = sub.add_parser("node-task", help="Windows: start this node at sign-in, as administrator for WireGuard: "
                                           "edwin node-task on|off|status")
     nt.add_argument("state", nargs="?", choices=["on", "off", "status"], default="status")

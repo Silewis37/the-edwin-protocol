@@ -137,3 +137,20 @@ assert after["server"] == "https://desktop.tail1234.ts.net" and after["https"] a
 calls = (bin_dir / "calls").read_text()
 assert "serve --bg" in calls and "funnel" not in calls, calls
 print("tailscale link OK")
+
+# a node's shortcut opens the main Edwin in its own app window (like the desktop app), signed in
+run_file.write_text(json.dumps({"server": "https://desktop.tail1234.ts.net", "token": "tok9", "name": "laptop", "ble": False}))
+probe3 = """
+import sys, subprocess, webbrowser
+import edwin.cli as cli
+calls = []
+cli._find_app_browser = lambda: "/fake/msedge.exe"
+subprocess.Popen = lambda args, **kw: calls.append(args)
+sys.argv = ["edwin", "window"]
+cli.main()
+print(calls[0])
+"""
+r = subprocess.run([sys.executable, "-c", probe3], env=env, capture_output=True, text=True, timeout=60)
+assert "--app=https://desktop.tail1234.ts.net/?token=tok9" in r.stdout and "app-window" in r.stdout, r.stdout + r.stderr
+assert "-m edwin window" in nsi
+print("node window OK")

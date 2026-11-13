@@ -6,7 +6,7 @@
 ;   Main Edwin  — the full assistant runs on this PC (the default).
 ;   Node        — this PC (e.g. a laptop) links to your main Edwin, which can then switch its VPN, launch its apps
 ;                 and sense your phones near it. The node starts at sign-in as administrator (one Windows prompt),
-;                 because WireGuard needs that; its shortcut opens the main Edwin in the browser.
+;                 because WireGuard needs that; its shortcut opens the main Edwin in its own app window.
 Unicode true
 !ifndef VERSION
   !define VERSION "0.0.0"
@@ -99,7 +99,7 @@ Function ModePage
   Pop $0
   ${NSD_CreateRadioButton} 0 40u 100% 12u "Link this PC to my main Edwin (node, e.g. a laptop)"
   Pop $hRadioNode
-  ${NSD_CreateLabel} 12u 53u -12u 40u "Your main Edwin (on your desktop or server) can then switch this PC's VPN, launch its apps and games, and sense your phones near it. You talk to Edwin from this PC in the browser. You'll need the main Edwin's address and access token (Settings → General there, or run 'edwin token')."
+  ${NSD_CreateLabel} 12u 53u -12u 40u "Your main Edwin (on your desktop or server) can then switch this PC's VPN, launch its apps and games, and sense your phones near it. You talk to Edwin from this PC in his own window. You'll need the main Edwin's address and access token (there: Settings → Computers & VPN → Add a computer)."
   Pop $0
   ${If} $Mode == "node"
     ${NSD_Check} $hRadioNode
@@ -132,7 +132,7 @@ Function NodePage
   ${If} ${FileExists} "$PROFILE\.edwin\node-run.json"
     ${NSD_CreateLabel} 0 30u 100% 10u "Access token (leave empty to keep the one this PC already has):"
   ${Else}
-    ${NSD_CreateLabel} 0 30u 100% 10u "Access token (on the main Edwin: Settings → General, or run 'edwin token'):"
+    ${NSD_CreateLabel} 0 30u 100% 10u "Access token (main Edwin: Settings → Computers & VPN → Add a computer):"
   ${EndIf}
   Pop $0
   ${NSD_CreatePassword} 0 41u 100% 12u ""
@@ -167,7 +167,7 @@ Function NodePageLeave
   ${EndIf}
   ${If} $NodeToken == ""
   ${AndIfNot} ${FileExists} "$PROFILE\.edwin\node-run.json"
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Enter the access token from your main Edwin (Settings → General, or run 'edwin token' there)."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Enter the access token from your main Edwin (Settings → Computers & VPN → Add a computer)."
     Abort
   ${EndIf}
   ${If} $NodeName == ""
@@ -178,7 +178,7 @@ FunctionEnd
 
 Function FinishShow
   ${If} $Mode == "node"
-    SendMessage $mui.FinishPage.Run ${WM_SETTEXT} 0 "STR:Open my main Edwin in the browser now"
+    SendMessage $mui.FinishPage.Run ${WM_SETTEXT} 0 "STR:Open Edwin now"
     ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}   ; the node already starts at sign-in
   ${EndIf}
 FunctionEnd
@@ -223,14 +223,12 @@ Section "Install"
   Delete "$DESKTOP\Edwin.lnk"
   Delete "$SMPROGRAMS\Edwin.lnk"
   ${If} $Mode == "node"
-    ; a node has no HUD of its own: its shortcuts open the main Edwin in the browser
-    Delete "$SMPROGRAMS\${APPNAME}.lnk"
-    Delete "$DESKTOP\${APPNAME}.lnk"
+    ; a node has no HUD of its own: its shortcuts open the main Edwin in its own app window, like the desktop app
     nsExec::Exec `"$INSTDIR\.venv\Scripts\python.exe" -m edwin autostart off`
-    WriteINIStr "$SMPROGRAMS\${APPNAME}.url" "InternetShortcut" "URL" "$NodeServer"
-    WriteINIStr "$SMPROGRAMS\${APPNAME}.url" "InternetShortcut" "IconFile" "$INSTDIR\edwin\web\edwin.ico"
-    WriteINIStr "$SMPROGRAMS\${APPNAME}.url" "InternetShortcut" "IconIndex" "0"
-    CopyFiles /SILENT "$SMPROGRAMS\${APPNAME}.url" "$DESKTOP\${APPNAME}.url"
+    Delete "$SMPROGRAMS\${APPNAME}.url"
+    Delete "$DESKTOP\${APPNAME}.url"
+    CreateShortcut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" "-m edwin window" "$INSTDIR\edwin\web\edwin.ico" 0 SW_SHOWNORMAL "" "Edwin, your personal AI assistant (on your main computer)"
+    CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\.venv\Scripts\pythonw.exe" "-m edwin window" "$INSTDIR\edwin\web\edwin.ico" 0 SW_SHOWNORMAL "" "Edwin, your personal AI assistant (on your main computer)"
     WriteRegStr HKCU "Software\${APPKEY}" "NodeServer" "$NodeServer"
     WriteRegStr HKCU "Software\${APPKEY}" "NodeName" "$NodeName"
     WriteRegStr HKCU "Software\${APPKEY}" "NodeBle" "$NodeBle"
@@ -261,7 +259,7 @@ SectionEnd
 
 Function LaunchApp
   ${If} $Mode == "node"
-    ExecShell "open" "$NodeServer"
+    Exec `"$INSTDIR\.venv\Scripts\pythonw.exe" -m edwin window`
   ${Else}
     Exec `"$INSTDIR\.venv\Scripts\pythonw.exe" -m edwin tray --open`
   ${EndIf}
