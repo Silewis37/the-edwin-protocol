@@ -672,7 +672,12 @@ async def identify(request: Request):
 async def tts_preview(request: Request):
     authed(request)
     b = await request.json()
-    res = await edwin.tts.synth(b.get("text") or f"Good evening. {edwin.settings.assistant_name} at your service.")
+    voice = str(b.get("voice") or "").strip()
+    from .modes import VOICE_RE
+    if voice and not VOICE_RE.match(voice):
+        voice = ""
+    res = await edwin.tts.synth(b.get("text") or f"Good evening. {edwin.settings.assistant_name} at your service.",
+                                voice=voice)
     if not res:
         return JSONResponse({"browser": True})
     return Response(res[0], media_type=res[1])
@@ -1615,7 +1620,7 @@ async def modes_get(request: Request, person: str = ""):
            for n in M.recent(p)]
     return {"modes": M.all(), "active": M.active_name(p), "person": p.name, "recent": rec,
             "assistant": edwin.settings.assistant_name, "callout": edwin.settings.agent_callout,
-            "new_chat": edwin.settings.agent_new_chat,
+            "new_chat": edwin.settings.agent_new_chat, "tts_provider": edwin.settings.tts_provider,
             "areas": [{"id": k, "label": v["label"]} for k, v in AREAS.items()]}
 
 

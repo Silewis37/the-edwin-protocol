@@ -47,6 +47,29 @@ def speakable(text: str) -> str:
     return re.sub(r"\s+", " ", t).strip()
 
 
+ELEVEN_MODELS = ("eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_multilingual_v2")
+
+
+def _unit(v, default: float) -> float:
+    try:
+        return min(1.0, max(0.0, float(v)))
+    except (TypeError, ValueError):
+        return default
+
+
+def eleven_body(s, text: str, context: str = "") -> dict:
+    """The ElevenLabs request. Steady voice settings, and the previous sentence(s) as previous_text so a reply that
+    is spoken sentence by sentence keeps one even intonation instead of rising at the end of every sentence."""
+    body = {"text": text,
+            "model_id": s.elevenlabs_model if s.elevenlabs_model in ELEVEN_MODELS else "eleven_turbo_v2_5",
+            "voice_settings": {"stability": _unit(s.elevenlabs_stability, 0.6),
+                               "similarity_boost": _unit(s.elevenlabs_similarity, 0.8),
+                               "style": _unit(s.elevenlabs_style, 0.0), "use_speaker_boost": True}}
+    if context.strip():
+        body["previous_text"] = context.strip()[-600:]
+    return body
+
+
 class TTS:
     def __init__(self, edwin: "Edwin"):
         self.edwin = edwin
@@ -56,9 +79,14 @@ class TTS:
     def provider(self) -> str:
         return self.edwin.settings.tts_provider
 
-    async def synth(self, text: str, language: str = "") -> tuple[bytes, str] | None:
+    async def synth(self, text: str, language: str = "", voice: str = "",
+                    context: str = "") -> tuple[bytes, str] | None:
         """Returns (audio bytes, mime) or None if the browser should speak instead. language (e.g. "Spanish") picks
-        a native Edge voice for phone calls in that language; ElevenLabs/OpenAI voices speak it as they are."""
+        a native Edge voice for phone calls in that language; ElevenLabs/OpenAI voices speak it as they are.
+        voice: an agent's own voice for the engine in use (an ElevenLabs voice ID, an Edge or OpenAI voice name);
+        empty means the normal voice from Settings → Voice.
+        context: what was just said before this sentence. ElevenLabs uses it to carry the intonation on, so each
+        sentence doesn't start fresh and lift at the end."""
         s = self.edwin.settings
         lang_voice = ""
         if language:
@@ -71,26 +99,26 @@ class TTS:
         try:
             if p == "edge":
                 import edge_tts
-                com = edge_tts.Communicate(text, lang_voice or s.tts_voice or "en-GB-RyanNeural", rate=s.tts_rate or "+0%",
+                com = edge_tts.Communicate(text, lang_voice or voice or s.tts_voice or "en-GB-RyanNeural", rate=s.tts_rate or "+0%",
                                            pitch=s.tts_pitch or "+0Hz")
                 buf = bytearray()
                 async for chunk in com.stream():
                     if chunk["type"] == "audio":
                         buf.extend(chunk["data"])
                 return (bytes(buf), "audio/mpeg") if buf else None
-            if p == "elevenlabs" and s.elevenlabs_api_key and s.elevenlabs_voice_id:
+            if p == "elevenlabs" and s.elevenlabs_api_key and (voice or s.elevenlabs_voice_id):
                 r = await self.edwin.http.post(
-                    f"https://api.elevenlabs.io/v1/text-to-speech/{s.elevenlabs_voice_id}",
+                    f"https://api.elevenlabs.io/v1/text-to-speech/{voice or s.elevenlabs_voice_id}",
                     params={"output_format": "mp3_44100_128"},
                     headers={"xi-api-key": s.elevenlabs_api_key},
-                    json={"text": text, "model_id": "eleven_flash_v2_5"}, timeout=30)
+                    json=eleven_body(s, text, context), timeout=30)
                 r.raise_for_status()
                 return r.content, "audio/mpeg"
             if p == "openai" and s.openai_api_key:
                 r = await self.edwin.http.post(
                     "https://api.openai.com/v1/audio/speech",
                     headers={"Authorization": f"Bearer {s.openai_api_key}"},
-                    json={"model": "gpt-4o-mini-tts", "voice": s.openai_tts_voice or "onyx", "input": text,
+                    json={"model": "gpt-4o-mini-tts", "voice": voice or s.openai_tts_voice or "onyx", "input": text,
                           "response_format": "mp3",
                           "instructions": "Speak like a composed, dry-witted British butler. Brisk and clear."},
                     timeout=30)
@@ -108,8 +136,10 @@ SENTENCE_END = re.compile(r"(.+?[.!?…:;])(\s+|$)|(.+?\n)", re.S)
 class SpeechStream:
     """Feed streaming text; speaks complete sentences in order to one client."""
 
-    def __init__(self, edwin: "Edwin", client_id: str, turn: str = ""):
+    def __init__(self, edwin: "Edwin", client_id: str, turn: str = "", voice: str = ""):
         self.edwin = edwin
+        self.voice = voice         # the answering agent's own voice ('' = the normal one)
+        self.said = ""             # what this reply has said so far (context for the next sentence)
         self.client_id = client_id
         self.turn = turn
         self.buf = ""
@@ -178,7 +208,10 @@ class SpeechStream:
                 if text is None:
                     break
                 # Synthesis of sentence N+1 overlaps playback of sentence N on the client.
-                res = await tts.synth(text)
+                kw = {k: v for k, v in (("voice", self.voice),
+                                        ("context", self.said if tts.provider == "elevenlabs" else "")) if v}
+                res = await tts.synth(text, **kw)
+                self.said = (self.said + " " + text).strip()[-600:]
                 self.seq += 1
                 if res:
                     audio, mime = res

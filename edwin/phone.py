@@ -235,9 +235,9 @@ class Call:
 class PhoneSpeech(SpeechStream):
     """SpeechStream that speaks down the phone line instead of to a HUD."""
 
-    def __init__(self, edwin: "Edwin", call: Call, line: "CallLine"):
+    def __init__(self, edwin: "Edwin", call: Call, line: "CallLine", voice: str = ""):
         self.call, self.line = call, line
-        super().__init__(edwin, client_id=f"phone:{call.id}", turn="phone")
+        super().__init__(edwin, client_id=f"phone:{call.id}", turn="phone", voice=voice)
 
     async def _run(self) -> None:
         tts = self.edwin.tts
@@ -246,7 +246,9 @@ class PhoneSpeech(SpeechStream):
                 text = await self.queue.get()
                 if text is None:
                     break
-                await self.line.say_now(text, tts)
+                await self.line.say_now(text, tts, voice=self.voice,
+                                        context=self.said if tts.provider == "elevenlabs" else "")
+                self.said = (self.said + " " + text).strip()[-600:]
         except asyncio.CancelledError:
             pass
 
@@ -294,9 +296,10 @@ class CallLine:
         # pace roughly with playback so barge-in has something to interrupt
         await asyncio.sleep(max(0.0, len(x8k) / 8000 - 0.25))
 
-    async def say_now(self, text: str, tts=None) -> None:
+    async def say_now(self, text: str, tts=None, voice: str = "", context: str = "") -> None:
         tts = tts or self.e.tts
-        res = await tts.synth(text, language=self.call.language) if self.call.language else await tts.synth(text)
+        kw = {k: v for k, v in (("language", self.call.language), ("voice", voice), ("context", context)) if v}
+        res = await tts.synth(text, **kw)
         if not res:
             return
         from .voice.audio import decode_any
@@ -493,12 +496,12 @@ class CallLine:
             else:
                 await self.say("I'm sorry, that's not right. Please say your PIN, or key it in.")
             return
-        sp = PhoneSpeech(e, c, self)
+        person = self._person()
+        sp = PhoneSpeech(e, c, self, voice=e.modes.voice_for(person, c.session))
         self.speech = sp
 
         async def on_text(delta: str) -> None:
             await sp.feed(delta)
-        person = self._person()
         await e.agent.respond(c.session, text, person, source="phone", on_text=on_text)
         await sp.flush()
         try:

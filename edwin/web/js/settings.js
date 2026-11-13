@@ -429,6 +429,9 @@ function voice(el, st) {
       field("tts_voice", "Voice", "select", { options: voices.map(([k, v]) => [k, v]) }),
       field("tts_rate", "Speed", "text", { help: "e.g. +6%, -10%" }), field("tts_pitch", "Pitch", "text", { help: "e.g. -2Hz" }),
       field("elevenlabs_api_key", "ElevenLabs key", "secret"), field("elevenlabs_voice_id", "ElevenLabs voice ID"),
+      field("elevenlabs_model", "ElevenLabs model", "select", { options: [["eleven_flash_v2_5", "Flash v2.5 — fastest, least steady"], ["eleven_turbo_v2_5", "Turbo v2.5 — fast and steady (default)"], ["eleven_multilingual_v2", "Multilingual v2 — steadiest, a little slower"]] }),
+      field("elevenlabs_stability", "ElevenLabs stability", "number", { step: 0.05, help: "0–1. Higher keeps pitch and pacing even (stops the voice rising at the end of sentences); lower is more expressive. 0.6 default; try 0.7–0.8 for a calm J.A.R.V.I.S." }),
+      field("elevenlabs_style", "ElevenLabs style", "number", { step: 0.05, help: "0–1. 0 keeps the delivery even; raise it for more drama." }),
       field("openai_api_key", "OpenAI key", "secret"), field("openai_tts_voice", "OpenAI voice", "select", { options: ["onyx", "ash", "echo", "fable", "sage", "alloy", "coral", "nova", "shimmer", "ballad"] }),
     ),
     voiceFxField(),
@@ -1492,6 +1495,9 @@ function deviceSection() {
   const sw = (key, label) => h("label", { class: "switch" }, h("input", { type: "checkbox", checked: prefs[key], onchange: async (e) => { prefs[key] = e.target.checked; await save(); } }), label);
   const sens = h("input", { type: "range", min: -5, max: 5, step: 1, value: prefs.sensitivity || 0, style: "width:100%", "aria-label": "Sensitivity",
     oninput: (e) => { prefs.sensitivity = Number(e.target.value); save(false); } });
+  const pauseSel = h("select", { "aria-label": "Pause before Edwin answers", onchange: (e) => { prefs.endPause = Number(e.target.value); save(false); } },
+    ...[[400, "0.4 s — snappiest (may cut you off mid-thought)"], [550, "0.55 s — quick"], [760, "0.75 s — normal"], [1100, "1.1 s — relaxed"], [1500, "1.5 s — for long pauses"]]
+      .map(([v, l]) => h("option", { value: v, selected: (Number(prefs.endPause) || 760) === v }, l)));
   let testing = null;
   const testBtn = h("button", { class: "btn small", onclick: async () => {
     if (testing) { clearInterval(testing); testing = null; testBtn.textContent = "Test microphone"; if (C.micMode() === "off") C.mic.stop(); return; }
@@ -1519,6 +1525,8 @@ function deviceSection() {
     meter, status,
     h("div", { class: "fields", style: "margin-top:12px" },
       h("div", { class: "field" }, h("label", {}, "Listening sensitivity (left = needs louder speech, right = picks up quieter speech)"), sens),
+      h("div", { class: "field" }, h("label", {}, "Pause before Edwin answers"), pauseSel,
+        h("div", { class: "help" }, "How long you have to be quiet before what you said is sent to Whisper. Shorter = faster replies.")),
       h("div", { class: "field" }, sw("echo", "Echo cancellation (stops Edwin hearing himself)"), sw("noise", "Noise suppression"), sw("agc", "Automatic gain (levels your volume)"))),
     clapBox(),
     h("p", { class: "tiny" }, "Tips: a USB conference mic or a headset works best in noisy rooms. If Edwin triggers on TV or music, lower the sensitivity. If he misses quiet speech, raise it. With speakers near the mic, keep echo cancellation on or use headphones."));

@@ -333,7 +333,8 @@ export class Mic {
       this.buf.push(f);
       this.silence = db < this.noise + 7 + echoGuard ? this.silence + 1 : 0;
       const long = this.buf.length > 50 * 25; // 25 s cap
-      if (this.silence > 38 || long) this.finish();
+      const endFrames = Math.round((Number(this.prefs.endPause) || 760) / 20);   // 20 ms frames
+      if (this.silence > endFrames || long) this.finish();
     }
   }
 

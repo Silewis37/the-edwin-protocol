@@ -141,6 +141,10 @@ class Settings:
     tts_pitch: str = "-2Hz"
     elevenlabs_api_key: str = ""
     elevenlabs_voice_id: str = ""
+    elevenlabs_model: str = "eleven_turbo_v2_5"   # eleven_flash_v2_5 (fastest) | eleven_turbo_v2_5 | eleven_multilingual_v2 (steadiest)
+    elevenlabs_stability: float = 0.6         # higher = steadier pitch and pacing; lower = more expressive (and more drift)
+    elevenlabs_similarity: float = 0.8
+    elevenlabs_style: float = 0.0             # style exaggeration: 0 keeps the delivery even
     openai_api_key: str = ""
     openai_tts_voice: str = "onyx"
 

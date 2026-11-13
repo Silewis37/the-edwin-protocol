@@ -48,6 +48,8 @@ ALWAYS = {"get_time", "hud_display", "persona_set", "mode_set", "ask_agent", "mi
           "memory_forget", "notify", "standby", "conversation_clear", "hud_customize", "morning_brief",
           "background_task", "system_status"}
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+VOICE_ENGINES = ("elevenlabs", "edge", "openai")   # an agent can have its own voice for each engine
+VOICE_RE = re.compile(r"^[\w .:+-]{1,80}$")
 
 
 def clean(m: dict) -> dict:
@@ -63,6 +65,10 @@ def clean(m: dict) -> dict:
     out["model"] = m.get("model") if m.get("model") in MODELS else "auto"
     from .access import AREAS
     out["areas"] = [a for a in (m.get("areas") or []) if a in AREAS]
+    voices = {k: str(v).strip() for k, v in (m.get("voices") or {}).items()
+              if k in VOICE_ENGINES and isinstance(v, str) and VOICE_RE.match(v.strip())}
+    if voices:
+        out["voices"] = voices
     return out
 
 
@@ -309,6 +315,17 @@ class Modes:
         return {"name": m["name"] if m else "", "label": self.label(m), "slug": self.slug(m),
                 "color": (m or {}).get("color") or st[1], "core": (m or {}).get("core") or st[2],
                 "reactor": (m or {}).get("reactor") or st[0]}
+
+    def voice(self, m: dict | None) -> str:
+        """The agent's own voice for the voice engine in use ('' = the normal voice from Settings → Voice)."""
+        return ((m or {}).get("voices") or {}).get(self.edwin.settings.tts_provider, "")
+
+    def voice_for(self, person: "Person | None", session_id: str = "") -> str:
+        """The voice of whichever agent is answering in this conversation."""
+        try:
+            return self.voice(self.current(person, session_id))
+        except Exception:
+            return ""
 
     def filter_tools(self, mode: dict | None, specs: list[dict]) -> list[dict]:
         if not mode or not mode.get("areas"):

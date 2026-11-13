@@ -347,7 +347,7 @@ class VoicePipeline:
             e.agent.cancel(client.session_id)   # barge-in: the newest request wins
             await asyncio.sleep(0.05)
         speak = client.voice_out and (source == "voice" or getattr(client, "speak_typed", False))
-        stream = SpeechStream(e, client.id) if speak else None
+        stream = SpeechStream(e, client.id, voice=e.modes.voice_for(person, client.session_id)) if speak else None
         if stream:
             self.streams[client.id] = stream
 

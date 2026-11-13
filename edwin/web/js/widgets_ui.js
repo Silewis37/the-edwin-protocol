@@ -130,6 +130,34 @@ export async function switchMode(name) {
   toast(r.active ? `${r.active} mode` : "Normal mode", r.active ? "Edwin's instructions, tools and reactor follow this mode." : "");
 }
 
+// ── each agent's own voice (one per voice engine; blank = the normal voice from Settings → Voice) ──
+const VOICE_HELP = {
+  elevenlabs: ["ElevenLabs voice ID", "e.g. JBFqnCBsd6RMkjVDRZzb — copy it from elevenlabs.io → Voices (⋯ → Copy voice ID)"],
+  edge: ["Microsoft voice", "e.g. en-US-GuyNeural, en-GB-SoniaNeural, en-AU-WilliamNeural"],
+  openai: ["OpenAI voice", "onyx, ash, echo, fable, sage, alloy, coral, nova, shimmer or ballad"],
+};
+async function previewVoice(m, voice) {
+  C?.player?.unlock?.();
+  const text = `Hello, I'm ${m.agent || m.name || "your agent"}. This is how I'll sound.`;
+  const r = await fetch("/api/tts/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, voice }) });
+  if (!r.ok) return toast("Preview failed", `HTTP ${r.status}`, "high");
+  if ((r.headers.get("content-type") || "").includes("json")) return toast("No preview", "This voice engine speaks in the browser, so agents can't have their own voice with it. Pick ElevenLabs, Microsoft or OpenAI in Settings → Voice.");
+  const b = new Uint8Array(await r.arrayBuffer());
+  let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  C.player.enqueueAudio(btoa(s)); C.player.endTurn();
+}
+function voiceRow(m, engine) {
+  const help = VOICE_HELP[engine];
+  if (!help) return h("p", { class: "tiny" }, "Voice: agents get their own voices with ElevenLabs, Microsoft or OpenAI voices (Settings → Voice → Voice engine).");
+  m.voices = m.voices || {};
+  const inp = h("input", { type: "text", value: m.voices[engine] || "", size: 26, placeholder: "blank = Edwin's normal voice", title: help[1],
+    oninput: (e) => { const v = e.target.value.trim(); if (v) m.voices[engine] = v; else delete m.voices[engine]; } });
+  return h("div", { class: "row", style: "gap:8px;align-items:end;flex-wrap:wrap" },
+    h("label", { title: help[1] }, `Voice · ${help[0]}`, inp),
+    h("button", { class: "btn small", type: "button", onclick: () => previewVoice(m, inp.value.trim()) }, "▶ Preview"),
+    h("span", { class: "tiny" }, help[1]));
+}
+
 export async function openModeEditor() {
   $(".mode-ed")?.remove();
   const d = await api(`/api/modes?person=${encodeURIComponent(C?.profile?.() || "")}`);
@@ -156,6 +184,7 @@ export async function openModeEditor() {
           h("a", { class: "btn small", target: "_blank", rel: "noopener", href: `/agent/${(m.agent || m.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`,
             title: "This agent's own page — chat with just this agent, and install it as its own app (browser menu → Install / Add to Home Screen). Save first if you renamed it." }, "Own page ↗"),
           h("button", { class: "btn small danger", type: "button", onclick: () => { list.splice(i, 1); draw(); } }, "Delete")),
+        voiceRow(m, d.tts_provider),
         h("label", {}, "Instructions (how Edwin behaves in this mode)", ins),
         h("details", {}, h("summary", { class: "tiny" }, (m.areas || []).length ? `Only these tools: ${m.areas.length} areas` : "Tools: everything (pick areas to focus this mode)"), areas)));
     });
@@ -164,7 +193,7 @@ export async function openModeEditor() {
   const ov = h("div", { class: "mode-ed", role: "dialog", "aria-label": "Modes" },
     h("div", { class: "mode-ed-in" },
       h("h2", {}, "Modes & agents", h("button", { class: "icon-btn small", style: "margin-left:auto", "aria-label": "Close", onclick: () => ov.remove() }, "×")),
-      h("p", { class: "tiny" }, "Each mode is an agent with its own name, instructions, reactor colour, AI and tools. Your three most recent agents stand around the main reactor; tap one to switch."),
+      h("p", { class: "tiny" }, "Each mode is an agent with its own name, voice, instructions, reactor colour, AI and tools. Your three most recent agents stand around the main reactor; tap one to switch."),
       h("label", { class: "chk", style: "display:flex;gap:8px;align-items:center" },
         h("input", { type: "checkbox", checked: d.callout, onchange: async (e) => { await api("/api/modes", { method: "POST", body: { callout: e.target.checked } }); toast(e.target.checked ? "Call agents by name: on" : "Call agents by name: off"); } }),
         "Call an agent by name to make it the active one (“Forge, run the tests”, “hey Ledger…”). Their names also wake Edwin."),
