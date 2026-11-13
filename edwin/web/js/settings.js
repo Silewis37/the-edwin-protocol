@@ -1366,7 +1366,7 @@ async function updates(el, st) {
     h("ol", { class: "steps" },
       h("li", {}, "Upload The-EDWIN-Protocol-Update.zip (from a release's downloads — not “Source code”): ", file, " ", h("button", { class: "btn small primary", onclick: () => { if (!file.files[0]) return toast("Choose the .zip first"); const fd = new FormData(); fd.append("file", file.files[0]); start(fd); } }, "Install update")),
       h("li", {}, "Or from a link to a .zip: ", url, " ", h("button", { class: "btn small", onclick: () => { if (!url.value.trim()) return; api("/api/settings", { method: "POST", body: { update_source: url.value.trim() } }); start({ url: url.value.trim() }); } }, "Update from link")),
-      d.git ? h("li", {}, "Or pull the latest from your git repository: ", h("button", { class: "btn small", onclick: () => start({}) }, "Update from git")) : null,
+      h("li", {}, d.git ? "Or pull the latest from your git repository: " : "Or get the latest version straight from GitHub: ", h("button", { class: "btn small", onclick: () => start({ latest: true }) }, d.git ? "Update from git" : "Update from GitHub")),
       h("li", {}, "Or by voice: “Edwin, update yourself.” — or on the Edwin machine: ", h("code", {}, "edwin update --zip New-Edwin.zip"))),
     h("div", { class: "row" }, h("button", { class: "btn small", disabled: !d.backups.length, onclick: () => { if (confirm("Restore the version before the last update?")) start({ rollback: true }); } }, "Roll back last update"),
       h("span", { class: "tiny" }, d.backups.length ? `${d.backups.length} backup(s) kept` : "No backups yet")),

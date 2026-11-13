@@ -480,7 +480,8 @@ def cmd_update(a) -> None:
         if a.rollback:
             print(updater.rollback())
         else:
-            print(updater.update(a.git or a.zip or a.url, restart=not a.no_restart))
+            print(updater.update(a.git or a.zip or a.url, restart=not a.no_restart,
+                                 latest=getattr(a, "latest", False)))
     except Exception as ex:
         sys.exit(f"✘ {ex}")
 
@@ -714,6 +715,7 @@ def main() -> None:
     up.add_argument("--zip", help="path to a newer New-Edwin.zip")
     up.add_argument("--url", help="URL of a newer Edwin .zip")
     up.add_argument("--git", help="link this install to a git repository (e.g. https://github.com/you/edwin.git) and update from it")
+    up.add_argument("--latest", action="store_true", help="update from git (or the latest GitHub release), ignoring a saved update_source link")
     up.add_argument("--rollback", action="store_true", help="restore the version before the last update")
     up.add_argument("--no-restart", action="store_true")
     up.set_defaults(fn=cmd_update)

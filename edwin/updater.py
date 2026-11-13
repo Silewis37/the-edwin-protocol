@@ -255,9 +255,10 @@ def restart_service() -> str:
     return "restart Edwin to finish (right-click the tray icon → Restart Edwin, or close and reopen him)"
 
 
-def update(source: str | None = None, restart: bool = True) -> str:
+def update(source: str | None = None, restart: bool = True, latest: bool = False) -> str:
+    """latest=True: git pull (or the newest GitHub release) even if a .zip link is saved in update_source."""
     from .config import get_settings
-    source = source or get_settings().update_source or None
+    source = source or (None if latest else get_settings().update_source) or None
     old = __version__
     say(f"@@PID {os.getpid()}")
     try:

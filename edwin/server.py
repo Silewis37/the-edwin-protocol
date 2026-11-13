@@ -1108,6 +1108,8 @@ async def update_start(request: Request):
             b = {}
         if b.get("url"):
             args += ["--url", b["url"]]
+        elif b.get("latest"):
+            args += ["--latest"]          # the "Update from git / GitHub" button: ignore a saved .zip link
         if b.get("rollback"):
             args = [sys.executable, "-m", "edwin", "update", "--rollback"]
     from .updater import start_background
